@@ -12,10 +12,11 @@ internal static partial class ResourceAccessLogging {
 	[LoggerMessage(
 		EventId = EventBase + 1,
 		Level = LogLevel.Information,
-		Message = "User '{UserName}' was ALLOWED '{Permission}' on {ResourceType} '{ResourceId}'.")]
+		Message = "User '{UserName}' ({UserId}) was ALLOWED '{Permission}' on {ResourceType} '{ResourceId}'.")]
 	public static partial void LogResourceAccessAllowed(
 		this ILogger logger,
 		string userName,
+		string userId,
 		string resourceType,
 		string? resourceId,
 		string permission);
@@ -23,10 +24,11 @@ internal static partial class ResourceAccessLogging {
 	[LoggerMessage(
 		EventId = EventBase + 2,
 		Level = LogLevel.Warning,
-		Message = "User '{UserName}' was DENIED '{Permission}' on {ResourceType} '{ResourceId}' — {DenyCode}")]
+		Message = "User '{UserName}' ({UserId}) was DENIED '{Permission}' on {ResourceType} '{ResourceId}' — {DenyCode}")]
 	public static partial void LogResourceAccessDenied(
 		this ILogger logger,
 		string userName,
+		string userId,
 		string resourceType,
 		string? resourceId,
 		string permission,

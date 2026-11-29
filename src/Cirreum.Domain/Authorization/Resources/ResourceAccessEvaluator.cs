@@ -40,7 +40,8 @@ internal sealed class ResourceAccessEvaluator(
 
 		if (effectiveRoles.Count == 0) {
 			logger.LogResourceAccessDenied(
-				userState.Name,
+				userState.AuditName,
+				userState.AuditId,
 				typeof(T).Name,
 				resource.ResourceId,
 				permission.ToString(),
@@ -48,7 +49,7 @@ internal sealed class ResourceAccessEvaluator(
 
 			EmitTelemetry(typeof(T).Name, AuthorizationTelemetry.DecisionDeny, DenyCodes.ResourceAccessDenied);
 			return Result.Fail(new ForbiddenAccessException(
-				$"User '{userState.Name}' has no roles — access denied to {typeof(T).Name}."));
+				$"User {userState.AuditLabel} has no roles — access denied to {typeof(T).Name}."));
 		}
 
 		var provider = services.GetRequiredService<IAccessEntryProvider<T>>();
@@ -56,7 +57,8 @@ internal sealed class ResourceAccessEvaluator(
 
 		if (effective.IsAuthorized(permission, effectiveRoles)) {
 			logger.LogResourceAccessAllowed(
-				userState.Name,
+				userState.AuditName,
+				userState.AuditId,
 				typeof(T).Name,
 				resource.ResourceId,
 				permission);
@@ -66,7 +68,8 @@ internal sealed class ResourceAccessEvaluator(
 		}
 
 		logger.LogResourceAccessDenied(
-			userState.Name,
+			userState.AuditName,
+			userState.AuditId,
 			typeof(T).Name,
 			resource.ResourceId,
 			permission.ToString(),
@@ -74,7 +77,7 @@ internal sealed class ResourceAccessEvaluator(
 
 		EmitTelemetry(typeof(T).Name, AuthorizationTelemetry.DecisionDeny, DenyCodes.ResourceAccessDenied);
 		return Result.Fail(new ForbiddenAccessException(
-			$"User '{userState.Name}' does not have '{permission}' on {typeof(T).Name} '{resource.ResourceId}'."));
+			$"User {userState.AuditLabel} does not have '{permission}' on {typeof(T).Name} '{resource.ResourceId}'."));
 	}
 
 	/// <inheritdoc/>
@@ -97,7 +100,7 @@ internal sealed class ResourceAccessEvaluator(
 			if (effectiveRoles.Count == 0) {
 				EmitTelemetry(typeof(T).Name, AuthorizationTelemetry.DecisionDeny, DenyCodes.ResourceAccessDenied);
 				return Result.Fail(new ForbiddenAccessException(
-					$"User '{userState.Name}' has no roles — access denied to {typeof(T).Name}."));
+					$"User {userState.AuditLabel} has no roles — access denied to {typeof(T).Name}."));
 			}
 
 			if (rootAccess.IsAuthorized(permission, effectiveRoles)) {
@@ -107,14 +110,15 @@ internal sealed class ResourceAccessEvaluator(
 
 			EmitTelemetry(typeof(T).Name, AuthorizationTelemetry.DecisionDeny, DenyCodes.ResourceAccessDenied);
 			return Result.Fail(new ForbiddenAccessException(
-				$"User '{userState.Name}' does not have '{permission}' at root of {typeof(T).Name}."));
+				$"User {userState.AuditLabel} does not have '{permission}' at root of {typeof(T).Name}."));
 		}
 
 		var resource = await provider.GetByIdAsync(resourceId, cancellationToken).ConfigureAwait(false);
 
 		if (resource is null) {
 			logger.LogResourceAccessDenied(
-				userState.Name,
+				userState.AuditName,
+				userState.AuditId,
 				typeof(T).Name,
 				resourceId,
 				permission.ToString(),

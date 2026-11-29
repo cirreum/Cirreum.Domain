@@ -44,6 +44,16 @@ public sealed class ReadWidgetQueryHandler : IOperationHandler<ReadWidgetQuery, 
 		=> Task.FromResult(Result<string>.Success("widget"));
 }
 
+// Self-scoped lookup — the grant gate matches Id against the caller's own id.
+public sealed record ReadOwnProfileQuery : ISelfLookupOperation<string> {
+	public string? Id { get; set; }
+}
+
+public sealed class ReadOwnProfileQueryHandler : IOperationHandler<ReadOwnProfileQuery, string> {
+	public Task<Result<string>> HandleAsync(ReadOwnProfileQuery operation, CancellationToken cancellationToken)
+		=> Task.FromResult(Result<string>.Success(operation.Id ?? "id-was-null"));
+}
+
 // Authorizable operation with NO authorizer, grant surface, constraint, or policy —
 // the evaluator must deny it on every dispatch (fail-closed), and the startup
 // validator must flag it as dead.

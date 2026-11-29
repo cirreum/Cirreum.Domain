@@ -118,7 +118,8 @@ sealed class DefaultAuthorizationEvaluator(
 			var ex = new UnauthenticatedAccessException("User is not authenticated.");
 
 			logger.LogAuthorizingDenied(
-				userState.Name,
+				userState.AuditName,
+				userState.AuditId,
 				objectName,
 				ex.Message);
 
@@ -140,7 +141,8 @@ sealed class DefaultAuthorizationEvaluator(
 			var disabledEx = new ForbiddenAccessException("User is disabled.");
 
 			logger.LogAuthorizingDenied(
-				userState.Name,
+				userState.AuditName,
+				userState.AuditId,
 				objectName,
 				disabledEx.Message);
 
@@ -200,7 +202,8 @@ sealed class DefaultAuthorizationEvaluator(
 			var emptyAuthContainerEx = new InvalidOperationException(
 				$"'{objectName}' has no authorizers or applicable policies.");
 			logger.LogAuthorizingDenied(
-				userState.Name,
+				userState.AuditName,
+				userState.AuditId,
 				objectName,
 				emptyAuthContainerEx.Message);
 
@@ -228,10 +231,11 @@ sealed class DefaultAuthorizationEvaluator(
 			//
 			//******************************************
 			var noRolesEx = new ForbiddenAccessException(
-				$"User '{userState.Name}' has no assigned roles.");
+				$"User {userState.AuditLabel} has no assigned roles.");
 
 			logger.LogAuthorizingDenied(
-				userState.Name,
+				userState.AuditName,
+				userState.AuditId,
 				objectName,
 				noRolesEx.Message);
 
@@ -246,8 +250,8 @@ sealed class DefaultAuthorizationEvaluator(
 		// Check cancellation before entering validation logic
 		cancellationToken.ThrowIfCancellationRequested();
 
-		const string scopeTemplate = "Authorizing user '{UserName}' for '{ObjectName}'";
-		using var logScope = logger.BeginScope(scopeTemplate, userState.Name, objectName);
+		const string scopeTemplate = "Authorizing user '{UserName}' ({UserId}) for '{ObjectName}'";
+		using var logScope = logger.BeginScope(scopeTemplate, userState.AuditName, userState.AuditId, objectName);
 
 		try {
 
@@ -291,7 +295,7 @@ sealed class DefaultAuthorizationEvaluator(
 						AuthorizationTelemetry.DecisionDeny,
 						reason: DenyReason(grantResult),
 						denyStage: AuthorizationTelemetry.StageScope);
-					return this.DenyFromStage(grantResult.Errors, userState.Name, objectName);
+					return this.DenyFromStage(grantResult.Errors, userState, objectName);
 				}
 			}
 
@@ -309,7 +313,7 @@ sealed class DefaultAuthorizationEvaluator(
 						AuthorizationTelemetry.StepConstraint,
 						DenyReason(constraintResult),
 						evaluator: constraint.GetType().Name);
-					return this.DenyFromStage(constraintResult.Errors, userState.Name, objectName);
+					return this.DenyFromStage(constraintResult.Errors, userState, objectName);
 				}
 			}
 
@@ -358,7 +362,7 @@ sealed class DefaultAuthorizationEvaluator(
 					AuthorizationTelemetry.StepResourceAuthorizer,
 					DenyReason(stageFailures),
 					evaluator: objectAuthorizers[0].GetType().Name);
-				return this.DenyFromStage(stageFailures, userState.Name, objectName);
+				return this.DenyFromStage(stageFailures, userState, objectName);
 			}
 
 			//******************************************
@@ -392,7 +396,7 @@ sealed class DefaultAuthorizationEvaluator(
 					AuthorizationTelemetry.StagePolicy,
 					AuthorizationTelemetry.StepPolicyAuthorizer,
 					DenyReason(stageFailures));
-				return this.DenyFromStage(stageFailures, userState.Name, objectName);
+				return this.DenyFromStage(stageFailures, userState, objectName);
 			}
 
 			//******************************************
@@ -401,7 +405,8 @@ sealed class DefaultAuthorizationEvaluator(
 			//
 			//******************************************
 			logger.LogAuthorizingAllowed(
-				userState.Name,
+				userState.AuditName,
+				userState.AuditId,
 				objectName);
 
 			AuthorizationTelemetry.RecordDuration(
@@ -421,7 +426,8 @@ sealed class DefaultAuthorizationEvaluator(
 			// (e.g., database failures, network issues in validators)
 			logger.LogAuthorizingUnknownError(
 				ex,
-				userState.Name,
+				userState.AuditName,
+				userState.AuditId,
 				objectName,
 				ex.Message);
 
@@ -521,10 +527,11 @@ sealed class DefaultAuthorizationEvaluator(
 	private static string DenyReason(List<ValidationFailure> failures)
 		=> failures.Count > 0 ? failures[0].ErrorCode ?? DenyCodes.Unknown : DenyCodes.Unknown;
 
-	private Result DenyFromStage(List<ValidationFailure> failures, string userName, string objectName) {
+	private Result DenyFromStage(List<ValidationFailure> failures, IUserState userState, string objectName) {
 		var message = string.Join(',', failures.Select(f => f.ErrorMessage));
 		logger.LogAuthorizingDenied(
-			userName,
+			userState.AuditName,
+			userState.AuditId,
 			objectName,
 			message);
 		return Result.Fail(new ForbiddenAccessException(message));

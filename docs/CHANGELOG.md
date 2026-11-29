@@ -9,6 +9,39 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [5.2.0] - 2026-11-29
+
+### Changed
+
+- **Self-scoped operations match the caller's id exactly.** The grant evaluator compared the
+  operation's `ExternalId` to the caller's id ignoring case, while the lookup an application
+  performs afterwards is normally exact — so caller `abc` passed the check for id `ABC` and could
+  be handed a different user's record where two ids differ only by case. The comparison is now
+  ordinal. **Behaviour change:** a client that sends the caller's own id in different casing than
+  the token carries it (an upper-cased GUID, for example) was allowed and is now denied as
+  `NotResourceOwner` unless the caller holds an unrestricted grant. Send the id as issued, or
+  leave it unset and let the evaluator fill it in.
+
+### Security
+
+- **Authorization log entries and denial messages identify the caller by id.** Every
+  ALLOWED / DENIED entry from the authorization evaluator and the resource access evaluator,
+  the authorization log scope, and the "no roles" / "does not have permission" denial messages
+  named the caller by `IUserState.Name` alone — a display value that is not unique and that its
+  owner can change, so two users with the same name could not be told apart. Entries now read
+  `User 'Pat Example' (user-id) was ALLOWED access to '...'` and carry a `UserId` structured
+  property beside the existing `UserName`. Queries on `UserName` are unaffected; anything
+  matching the full message text needs the id inserted after the name.
+- **Control and line-separator characters are removed from the name and id** where they are
+  written to those entries and messages, so a display name containing a line break cannot
+  forge a second log line.
+
+### Updated
+
+- Updated NuGet packages (.NET 10.0.15 servicing wave): `Cirreum.Contracts` `6.2.0` → `6.2.1`,
+  `Cirreum.Logging.Deferred` `1.0.120` → `1.0.121`,
+  `Microsoft.Extensions.Configuration.Abstractions` `10.0.14` → `10.0.15`.
+
 ## [5.1.1] - 2026-10-26
 
 ### Updated

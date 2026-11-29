@@ -99,7 +99,7 @@ public sealed class OperationGrantEvaluator(
 		}
 
 		// Fast path: identity match — no factory needed.
-		if (string.Equals(self.ExternalId, context.UserId, StringComparison.OrdinalIgnoreCase)) {
+		if (string.Equals(self.ExternalId, context.UserId, StringComparison.Ordinal)) {
 			EmitTelemetry(context, AuthorizationTelemetry.ReasonPass, AuthorizationTelemetry.StepSelfIdentity);
 			return Pass();
 		}

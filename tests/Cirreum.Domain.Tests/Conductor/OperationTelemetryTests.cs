@@ -31,10 +31,17 @@ public class OperationTelemetryTests {
 		var result = await dispatcher.DispatchAsync(new AdminOnlyCommand());
 
 		result.IsSuccess.Should().BeTrue();
-		observed.Select(o => o.Instrument).Should().Contain([
+
+		// The meter is process-wide, so tests running in parallel keep adding to the list.
+		(string Instrument, KeyValuePair<string, object?>[] Tags)[] snapshot;
+		lock (observed) {
+			snapshot = [.. observed];
+		}
+
+		snapshot.Select(o => o.Instrument).Should().Contain([
 			ConductorTelemetry.OperationsTotalMetric,
 			ConductorTelemetry.OperationsDurationHistogram]);
-		observed.Should().AllSatisfy(o => {
+		snapshot.Should().AllSatisfy(o => {
 			o.Instrument.Should().StartWith("cirreum.conductor.");
 			o.Tags.Select(t => t.Key).Should().NotContain([
 				ConductorTelemetry.OperationSucceededTag,
