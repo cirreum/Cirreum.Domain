@@ -34,3 +34,25 @@ All are public and none is used:
   read; spans come from the shared `RemoteServicesClient` source.
 
 Delete outright and list each in that major's migration doc.
+
+### Grantable operations on a host that does not run the grant gate
+
+- **SemVer:** Minor
+- **Trigger:** an application dispatches a granted operation in-process on a client, or the
+  boot-time check is next changed.
+- **Noted:** 2026-11-29
+
+`DefaultAuthorizationEvaluator` runs the grant gate (Stage 1, Step 0) only when an
+`OperationGrantEvaluator` is registered. A host that registers none — a client runtime, typically —
+skips it, so a grants-only operation (a grant interface, no `IAuthorizer<T>`) has no source of
+authorization there. With no constraint or policy in the application it is denied on every dispatch
+as "has no authorizers or applicable policies".
+
+`AuthorizationStartupValidator.FindUnauthorizableOperations` does not see this: `IsGrantable`
+counts any grantable operation as alive by its type alone, whether or not the grant gate exists on
+the host.
+
+Latent today — these operations are sent to the server that enforces them, not dispatched locally.
+Decide whether the boot-time check should take the grant gate's presence into account, and what a
+host without one should be told about its grants-only operations, before changing it: failing the
+boot of a client that never dispatches them would be worse than the gap.
