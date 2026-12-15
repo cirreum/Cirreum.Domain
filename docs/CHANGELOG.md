@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- XML documentation no longer refers to the retired serverless host.
+
 ## [5.2.1] - 2026-12-14
 
 ### Updated

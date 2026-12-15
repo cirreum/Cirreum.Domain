@@ -7,7 +7,7 @@ using System.Diagnostics.Metrics;
 
 /// <summary>
 /// Provides telemetry capabilities for remote client operations including metrics and distributed tracing.
-/// Works in all environments: WASM, MAUI, Server, Serverless.
+/// Works in every hosting environment.
 /// </summary>
 internal static partial class RemoteClientTelemetry {
 
