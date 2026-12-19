@@ -19,6 +19,38 @@ upgrade, a coordinated multi-repo rollout).
 
 ## Queued
 
+### `RemoteClient` reports status 500 when the error body has no status
+
+- **SemVer:** Patch
+- **Trigger:** the next Domain release. Fix on .NET 10 and carry to the .NET 11 branch.
+- **Noted:** 2026-12-19
+
+`ApiException.Model.StatusCode` comes only from the response body. A body that is empty, is not JSON,
+or has no `status` leaves the model's default of 500, so a 404, 429 or 503 from a proxy, a gateway or
+another company's API reads as a server error. Confirmed 2026-12-19 with a test for each.
+
+In `ParseErrorResponse`, set the model's status from `response.StatusCode` when the body does not give
+one, including in the default model. A problem document sent with a 200 keeps the status in its body.
+
+Decide separately whether `IsTransient` should retry a 429 or 503: today no `ApiException` is retried.
+
+### Correlation ids are random when the trace is not sampled
+
+- **SemVer:** Patch
+- **Trigger:** the next Domain release. Fix on .NET 10 and carry to the .NET 11 branch.
+- **Noted:** 2026-12-18
+
+`OperationContextFactory` takes `OperationId` and `CorrelationId` from the operation's own span. When
+the request's trace is not sampled that span is not created, and each operation falls back to its own
+random `CorrelationId`: nested operations in one request cannot be linked, and the id matches nothing
+in the request's logs. The server and console hosts sample 20% of traces outside development, so
+this is most production requests. The missing spans were confirmed 2026-12-18 in a scratch ASP.NET
+Core app with the sampler set to 0.
+
+The request's activity is still current, so fall back to `Activity.Current?.TraceId` before a random
+id. Test with a parent activity and no listener on Conductor's source: two nested operations share
+the parent's trace id and have different operation ids.
+
 ### Remove inert telemetry members
 
 - **SemVer:** Major
