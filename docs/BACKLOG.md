@@ -22,7 +22,7 @@ upgrade, a coordinated multi-repo rollout).
 ### Cached owner lookups can return another owner's data
 
 - **SemVer:** Patch
-- **Trigger:** the next Domain release, first item. Security: affects v5.2.1. Fix on .NET 10 and carry to the .NET 11 branch.
+- **Trigger:** the next Domain release, first item. Security: affects v5.2.1. Needs `Cirreum.Contracts` 6.4.0. Fix on .NET 10 and carry to the .NET 11 branch.
 - **Noted:** 2026-12-19
 
 Both cases affect `IOwnerCacheableLookupOperation<T>` when a cache service is registered (the default is
@@ -31,12 +31,43 @@ no caching). Confirmed 2026-12-19 with tests through the real pipeline.
 1. **No `OwnerId` supplied.** `OperationGrantEvaluator.EvaluateLookup` denies this only for Global callers.
    Tenant callers pass, and the key becomes `owner::boundary:Tenant:{CacheKey}` for every tenant. The
    handler does the ownership check, so a cache hit skips it: a caller with no grant on company-1 received
-   company-1's data after another caller had loaded it. Stamp `OwnerId` when the grant has exactly one
-   owner, as mutations do; otherwise deny with `CACHEABLE_READ_OWNER_ID_REQUIRED`.
+   company-1's data after another caller had loaded it.
 2. **Parallel lookups in one request.** `CacheKeyContext` is scoped, so a second lookup overwrites the
-   first one's prefix before it reaches the cache. Company-1's data was stored under, and returned for,
-   company-2's key. The prefix also stays set for later cached queries in the same request that have no
-   owner. Build the prefix in `QueryCaching` from the operation's own `OwnerId` and boundary instead.
+   first one's prefix and `owner:` tag before it reaches the cache. Company-1's data was stored under, and
+   returned for, company-2's key. The values also stay set for later cached queries in the same request.
+
+In `QueryCaching`, take the partition from the operation, which keeps Conductor unaware of grants:
+
+- `ICachePartitioned` with a partition: key `{partition}:boundary:{boundary}:{CacheKey}`, as today, with the
+  partition as a tag.
+- `ICachePartitioned` without one: do not cache; run the handler every time.
+- Anything else: the plain `CacheKey`.
+
+Tags are the partition, then `context.ExtraCacheTags`, then the operation's `CacheTags`. Stop setting
+`CacheKeyContext` in `OperationGrantEvaluator`. Keep denying Global callers that name no owner. This was
+tried on 2026-12-19 against a 6.4.0 build and passes the four tests it needs:
+
+- Two companies that each name their own owner do not share an entry.
+- Two companies that name no owner both run the handler.
+- Parallel lookups in one request each keep their own key and tag.
+- The owner is in the key when the grant check does not run.
+
+`QueryCachingTests.KeyAndTags_IncludeTheContextPrefixAndExtraTags` tests the old object; replace it.
+
+### Move to Contracts 7.0
+
+- **SemVer:** Major
+- **Trigger:** the Domain .NET 11 branch.
+- **Noted:** 2026-12-19
+
+`Cirreum.Contracts` 7.0.0-preview.1 changes two things that Domain must take up:
+
+- **`CacheKeyContext` is removed.** The fix for cached owner lookups (above) already stops using it; also
+  remove its registration in `CacheServiceCollectionExtensions`.
+- **`OperationContext<T>.ParentOperationId` is new** and is `null` until `OperationContextFactory` supplies
+  it. It is the id of the operation that dispatched this one. Keep the current operation in an
+  `AsyncLocal`, restore it when a nested dispatch ends, and test nested operations that run in parallel.
+  Do not read it from `Activity.Current`: the parent span may be missing when the trace is not sampled.
 
 ### An unknown `app:` role is accepted when Warning logging is off
 
