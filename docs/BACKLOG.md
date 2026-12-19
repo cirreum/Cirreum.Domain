@@ -19,6 +19,35 @@ upgrade, a coordinated multi-repo rollout).
 
 ## Queued
 
+### Cached owner lookups can return another owner's data
+
+- **SemVer:** Patch
+- **Trigger:** the next Domain release, first item. Security: affects v5.2.1. Fix on .NET 10 and carry to the .NET 11 branch.
+- **Noted:** 2026-12-19
+
+Both cases affect `IOwnerCacheableLookupOperation<T>` when a cache service is registered (the default is
+no caching). Confirmed 2026-12-19 with tests through the real pipeline.
+
+1. **No `OwnerId` supplied.** `OperationGrantEvaluator.EvaluateLookup` denies this only for Global callers.
+   Tenant callers pass, and the key becomes `owner::boundary:Tenant:{CacheKey}` for every tenant. The
+   handler does the ownership check, so a cache hit skips it: a caller with no grant on company-1 received
+   company-1's data after another caller had loaded it. Stamp `OwnerId` when the grant has exactly one
+   owner, as mutations do; otherwise deny with `CACHEABLE_READ_OWNER_ID_REQUIRED`.
+2. **Parallel lookups in one request.** `CacheKeyContext` is scoped, so a second lookup overwrites the
+   first one's prefix before it reaches the cache. Company-1's data was stored under, and returned for,
+   company-2's key. The prefix also stays set for later cached queries in the same request that have no
+   owner. Build the prefix in `QueryCaching` from the operation's own `OwnerId` and boundary instead.
+
+### An unknown `app:` role is accepted when Warning logging is off
+
+- **SemVer:** Patch
+- **Trigger:** the next Domain release. Fix on .NET 10 and carry to the .NET 11 branch.
+- **Noted:** 2026-12-19
+
+In `AuthorizationRoleRegistryBase.IsValidRole`, `return false` sits inside the `IsEnabled(LogLevel.Warning)`
+check, so with that level off an unknown `app:` role is reported as valid. Not reachable today, because
+`Role` does not let an app construct one. Found by reading, not reproduced. Move the `return` outside the check.
+
 ### `RemoteClient` reports status 500 when the error body has no status
 
 - **SemVer:** Patch
