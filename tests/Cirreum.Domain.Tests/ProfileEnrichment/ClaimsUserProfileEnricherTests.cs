@@ -9,6 +9,40 @@ public class ClaimsUserProfileEnricherTests {
 		return profile;
 	}
 
+	[Theory]
+	[InlineData("Domain Admins", new[] { "Domain Admins" })]
+	[InlineData("Domain Admins, Sales", new[] { "Domain Admins", "Sales" })]
+	[InlineData("""["Domain Admins","Sales"]""", new[] { "Domain Admins", "Sales" })]
+	public void Group_names_keep_their_spaces(string claim, string[] expected) {
+		var profile = ProfileFor(new Claim("groups", claim));
+
+		profile.Organization.DirectoryGroupsRaw.Select(g => g.Id).Should().Equal(expected);
+	}
+
+	[Theory]
+	[InlineData(null)]
+	[InlineData("tenant-1")]
+	public void Groups_stay_with_their_user(string? tenantId) {
+		Claim[] tenant = tenantId is null ? [] : [new Claim("tid", tenantId)];
+
+		var first = ProfileFor([.. tenant, new Claim("groups", "Finance")]);
+		var second = ProfileFor([.. tenant, new Claim("groups", "Sales")]);
+		var third = ProfileFor(tenant);
+
+		first.Organization.DirectoryGroups.Select(g => g.Id).Should().Equal("Finance");
+		second.Organization.DirectoryGroups.Select(g => g.Id).Should().Equal("Sales");
+		third.Organization.DirectoryGroups.Should().BeEmpty();
+	}
+
+	[Theory]
+	[InlineData("1700000000")]
+	[InlineData("2023-11-14T22:13:20Z")]
+	public void UpdatedAt_reads_seconds_and_dates(string claim) {
+		var profile = ProfileFor(new Claim("updated_at", claim));
+
+		profile.UpdatedAt.Should().Be(new DateTimeOffset(2023, 11, 14, 22, 13, 20, TimeSpan.Zero));
+	}
+
 	// -------------------------------------------------------------------------
 	// DisplayName consolidation
 	// -------------------------------------------------------------------------

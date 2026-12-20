@@ -64,6 +64,62 @@ public class RemoteClientErrorContractTests {
 		result.Error.Should().BeOfType<ApiException>();
 	}
 
+	[Theory]
+	[InlineData("", "text/plain")]
+	[InlineData("<html>not found</html>", "text/html")]
+	[InlineData("null", "application/json")]
+	[InlineData("[]", "application/json")]
+	[InlineData("""{"error":"missing"}""", "application/json")]
+	[InlineData("""{"title":"Missing"}""", "application/problem+json")]
+	public async Task ErrorBodyWithoutAStatus_KeepsTheResponseStatus(string body, string mediaType) {
+		var client = TestRemoteClient.Create(StubHttpHandler.Returning(HttpStatusCode.NotFound, body, mediaType));
+
+		var result = await client.Get("api/orders/1");
+
+		result.Error.Should().BeOfType<ApiException>()
+			.Which.Model.StatusCode.Should().Be(HttpStatusCode.NotFound);
+	}
+
+	[Theory]
+	[InlineData("""{"status":409}""", HttpStatusCode.Conflict)]
+	[InlineData("""{"Status":500}""", HttpStatusCode.InternalServerError)]
+	public async Task ErrorBodyWithAStatus_KeepsIt(string body, HttpStatusCode expected) {
+		var client = TestRemoteClient.Create(
+			StubHttpHandler.Returning(HttpStatusCode.BadGateway, body, "application/problem+json"));
+
+		var result = await client.Get("api/orders/1");
+
+		result.Error.Should().BeOfType<ApiException>().Which.Model.StatusCode.Should().Be(expected);
+	}
+
+	[Fact]
+	public async Task SuccessStatusWithAnErrorThatHasNoStatus_IsAServerError() {
+		var client = TestRemoteClient.Create(
+			StubHttpHandler.Returning(HttpStatusCode.OK, """{"title":"Boom"}""", "application/problem+json"));
+
+		var result = await client.Get("api/orders/1");
+
+		result.Error.Should().BeOfType<ApiException>()
+			.Which.Model.StatusCode.Should().Be(HttpStatusCode.InternalServerError);
+	}
+
+	[Theory]
+	[InlineData("attachment; filename=\"r_sum_.pdf\"; filename*=UTF-8''r%C3%A9sum%C3%A9.pdf", "r\u00e9sum\u00e9.pdf")]
+	[InlineData("attachment; filename=\"report.pdf\"", "report.pdf")]
+	[InlineData("attachment; filename=\"my%20report.pdf\"", "my report.pdf")]
+	[InlineData("attachment", "unknown")]
+	public async Task Download_ReturnsTheFileName(string disposition, string expected) {
+		var client = TestRemoteClient.Create(new StubHttpHandler(_ => {
+			var response = new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent([1]) };
+			response.Content.Headers.TryAddWithoutValidation("Content-Disposition", disposition);
+			return response;
+		}));
+
+		var result = await client.Download("api/report");
+
+		result.Value.FileName.Should().Be(expected);
+	}
+
 	[Fact]
 	public async Task NullJsonBody_ReturnsFailure() {
 		var client = TestRemoteClient.Create(StubHttpHandler.Returning(HttpStatusCode.OK, "null"));

@@ -47,12 +47,12 @@ sealed class Dispatcher(
 		ArgumentNullException.ThrowIfNull(operation);
 
 		var wrapper = (OperationHandlerWrapper<TResultValue>)TypeCache.ResponseHandlers.GetOrAdd(
-			operation.GetType(),
-			static operationType => {
+			(operation.GetType(), typeof(TResultValue)),
+			static key => {
 				var wrapperType = typeof(OperationHandlerWrapperImpl<,>)
-					.MakeGenericType(operationType, typeof(TResultValue));
+					.MakeGenericType(key.Operation, key.Result);
 				return Activator.CreateInstance(wrapperType)
-					?? throw new InvalidOperationException($"Could not create wrapper for {operationType.Name}");
+					?? throw new InvalidOperationException($"Could not create wrapper for {key.Operation.Name}");
 			});
 
 		return wrapper.HandleAsync(

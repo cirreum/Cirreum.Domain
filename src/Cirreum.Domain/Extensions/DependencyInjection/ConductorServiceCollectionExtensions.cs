@@ -5,6 +5,7 @@ using Cirreum.Caching.Configuration;
 using Cirreum.Conductor;
 using Cirreum.Conductor.Configuration;
 using Cirreum.Extensions;
+using Cirreum.Extensions.Internal;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
@@ -206,17 +207,12 @@ public static class ConductorServiceCollectionExtensions {
 			.Where(t => t.IsConcreteClass())  // only concrete
 			.Distinct();
 
-		var handlers = from type in availableTypes
-					   let voidInterface = type.GetFirstMatchingGenericInterface(voidHandlerType)
-					   let typedInterface = type.GetFirstMatchingGenericInterface(typedHandlerType)
-					   where voidInterface != null || typedInterface != null
-					   select (type, voidInterface, typedInterface);
-
-		foreach (var (handlerType, voidInterface, typedInterface) in handlers) {
-			if (voidInterface != null) {
+		// One class may handle several operations.
+		foreach (var handlerType in availableTypes) {
+			foreach (var voidInterface in handlerType.GetMatchingGenericInterfaces(voidHandlerType)) {
 				services.TryAddTransient(voidInterface, handlerType);
 			}
-			if (typedInterface != null) {
+			foreach (var typedInterface in handlerType.GetMatchingGenericInterfaces(typedHandlerType)) {
 				services.TryAddTransient(typedInterface, handlerType);
 			}
 		}
@@ -235,11 +231,10 @@ public static class ConductorServiceCollectionExtensions {
 			.Where(t => t.IsClass && !t.IsAbstract)
 			.Distinct();
 
-		// 1. Register closed generic handlers (concrete implementations)
+		// 1. Register closed generic handlers (concrete implementations). One class may handle several events.
 		var closedHandlers = from type in availableTypes
 							 where !type.IsGenericTypeDefinition
-							 let matchingInterface = type.GetFirstMatchingGenericInterface(notificationHandlerType)
-							 where matchingInterface != null
+							 from matchingInterface in type.GetMatchingGenericInterfaces(notificationHandlerType)
 							 select (matchingInterface, type);
 
 		foreach (var (handlerInterface, handlerType) in closedHandlers) {

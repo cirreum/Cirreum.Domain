@@ -42,4 +42,9 @@ public sealed class OperationGrantCacheSettings {
 	/// top-level settings; <see langword="null"/> fields fall through to the default.
 	/// </summary>
 	public Dictionary<string, OperationGrantCacheFeatureOverride> FeatureOverrides { get; set; } = [];
+
+	/// <summary>
+	/// The settings were registered with nothing to configure them, so a later registration may.
+	/// </summary>
+	internal bool IsUnconfigured { get; set; }
 }

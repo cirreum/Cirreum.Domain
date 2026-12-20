@@ -32,11 +32,11 @@ sealed class Validation<TOperation, TResultValue>(
 		OperationHandlerDelegate<TOperation, TResultValue> next,
 		CancellationToken cancellationToken) {
 
-		var validationContext = new ValidationContext<TOperation>(context.Operation);
-
 		List<ValidationFailure>? failures = null;
 
 		foreach (var validator in this._validators) {
+			// One context each: a context collects failures, so a shared one repeats earlier ones.
+			var validationContext = new ValidationContext<TOperation>(context.Operation);
 			var result = await validator.ValidateAsync(validationContext, cancellationToken)
 				.ConfigureAwait(false);
 

@@ -1,6 +1,7 @@
 namespace Cirreum.Domain.Tests.AuthorizationPipeline;
 
 using Cirreum.Authorization;
+using Cirreum.Conductor.Configuration;
 using Cirreum.Security;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -16,7 +17,11 @@ internal static class AuthorizationTestHost {
 
 	/// <param name="user">The fixed caller every dispatch sees.</param>
 	/// <param name="configure">Registrations applied before the domain pipeline, which skips what is already registered.</param>
-	public static ServiceProvider Build(TestUserState user, Action<IServiceCollection>? configure = null) {
+	/// <param name="configureConductor">Options passed to <c>AddDomainServices</c>.</param>
+	public static ServiceProvider Build(
+		TestUserState user,
+		Action<IServiceCollection>? configure = null,
+		Action<ConductorOptionsBuilder>? configureConductor = null) {
 
 		var services = new ServiceCollection();
 		var configuration = new ConfigurationBuilder().Build();
@@ -31,7 +36,7 @@ internal static class AuthorizationTestHost {
 		});
 
 		services.AddGrantAuthorization(configuration);
-		services.AddDomainServices(configuration);
+		services.AddDomainServices(configuration, configureConductor);
 
 		return services.BuildServiceProvider();
 	}

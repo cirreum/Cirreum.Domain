@@ -15,7 +15,7 @@ public abstract class AuthorizationRoleRegistryBase(
 ) : IAuthorizationRoleRegistry {
 
 	protected internal static readonly ConcurrentDictionary<string, Role> _registeredRoles = new();
-	private static readonly ConcurrentDictionary<string, IImmutableSet<Role>> _effectiveRolesCache = new();
+	private readonly ConcurrentDictionary<string, IImmutableSet<Role>> _effectiveRolesCache = new();
 
 
 	protected ILogger _logger = logger;
@@ -100,7 +100,7 @@ public abstract class AuthorizationRoleRegistryBase(
 		var cacheKey = string.Join("|", sortedRoles.Select(r => r.ToString()));
 
 		// Return from cache if available
-		if (_effectiveRolesCache.TryGetValue(cacheKey, out var cachedResult)) {
+		if (this._effectiveRolesCache.TryGetValue(cacheKey, out var cachedResult)) {
 			return cachedResult;
 		}
 
@@ -122,7 +122,7 @@ public abstract class AuthorizationRoleRegistryBase(
 		var result = effectiveRoles.ToImmutableHashSet();
 
 		// Cache the result
-		_effectiveRolesCache.TryAdd(cacheKey, result);
+		this._effectiveRolesCache.TryAdd(cacheKey, result);
 
 		return result;
 	}
@@ -268,8 +268,8 @@ public abstract class AuthorizationRoleRegistryBase(
 				this._logger.LogWarning(
 					"Invalid role '{Role}': Not a known application role",
 					role);
-				return false;
 			}
+			return false;
 		}
 
 		return true;

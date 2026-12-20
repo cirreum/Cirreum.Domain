@@ -9,9 +9,52 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Security
+
+- **A cached owner lookup could return another owner's data.** The cache key took its owner from an
+  object shared by the whole request, so two lookups running side by side could use each other's owner,
+  and lookups that named no owner shared one entry between all tenants. The owner now comes from the
+  operation itself, and a lookup that names no owner is not cached. Affects `IOwnerCacheableLookupOperation<T>`
+  in an application that registers a cache service.
+- **A nested operation replaced the grant of the one that dispatched it.** A handler that dispatched
+  another operation and then read `IOperationGrantAccessor.Current` saw the other operation's grant, which
+  may cover more owners. `OwnerWasAutoStamped` had the same problem. Each dispatched operation now has its
+  own grant, including operations that run in parallel.
+- **A folder that does not inherit still passed root defaults to what it holds.** With
+  `InheritPermissions = false`, the folder itself shut root defaults out but its children received them.
+  Checking a child first could open the folder too, for the rest of the request. Root defaults now stop
+  at that folder unless it is itself at the root.
+- **One user's directory groups appeared in other users' profiles.** `ClaimsUserProfileEnricher` added
+  groups to a list that every profile in the process shared. Affects tokens that carry `groups` claims.
+
 ### Fixed
 
+- A class that handles several operations, or several domain events, is registered for all of them.
+  Only the first was registered: the others failed as having no handler, or the event was lost silently.
+- Fire-and-forget event handlers run in a service scope of their own, which lasts until they finish.
+  They used the caller's, which could be disposed while they ran. On a client, which has one scope
+  for its lifetime, they still use that one.
+- An operation with several validators reports each failure once.
+- Dispatching an operation as a base result type no longer breaks later dispatches of it.
+- With no intercepts registered, an exception from an asynchronous handler is returned as a failed
+  result, as it is with intercepts. Cancellation is still thrown.
+- `RemoteClient` reports the response's status when the error body gives none. It reported 500.
+- `RemoteClient` downloads use the `filename*` name when the server sends one.
+- `CorrelationId` is the request's trace id when the trace is not sampled, so nested operations share it.
+- Directory group names keep their spaces: "Domain Admins" was read as two groups. Groups in one
+  claim are separated by commas, or given as a JSON array.
+- `updated_at` is read when it is a number of seconds, as OpenID Connect defines it.
+- Grant cache settings given after `AddOperationGrants` are no longer ignored.
+- Role registries in one process no longer share effective roles.
+- The unchecked lookup warning is not logged for a lookup that failed, such as one that found nothing.
+- The error for a role hierarchy with unregistered roles names those roles. It named the registered ones.
+- The `HasAllRoles` message joins the roles with "and", not "or".
+- An unknown `app:` role is rejected whatever the log level.
 - XML documentation no longer refers to the retired serverless host.
+
+### Updated
+
+- Updated `Cirreum.Contracts` to 6.4.0, `Cirreum.Exceptions` to 1.2.0 and `Cirreum.Logging.Deferred` to 1.0.123.
 
 ## [5.2.1] - 2026-12-14
 

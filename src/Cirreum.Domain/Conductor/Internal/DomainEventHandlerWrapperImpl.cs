@@ -51,6 +51,7 @@ internal sealed class DomainEventHandlerWrapperImpl<TDomainEvent>
 		var startTimestamp = Timing.Start();
 		var effectiveStrategy = PublisherStrategy.Sequential;
 		var handlerCount = 0;
+		AsyncServiceScope? ownScope = null;
 
 		// Local function for recording telemetry
 		void RecordTelemetry(bool success, int count = 0, PublisherStrategy strategy = PublisherStrategy.Sequential, Exception? error = null, bool canceled = false) {
@@ -85,8 +86,26 @@ internal sealed class DomainEventHandlerWrapperImpl<TDomainEvent>
 
 		try {
 
-			// ----- 1. RESOLVE HANDLERS -----
-			var handlers = serviceProvider
+			// ----- 1. DETERMINE STRATEGY -----
+			if (strategy.HasValue) {
+				effectiveStrategy = strategy.Value;
+			} else {
+				var attributeStrategy = _strategyCache.GetOrAdd(
+					DomainEventType,
+					static nt => nt.GetCustomAttribute<PublishingStrategyAttribute>()?.Strategy);
+				effectiveStrategy = attributeStrategy ?? defaultStrategy;
+			}
+
+			// ----- 2. RESOLVE HANDLERS -----
+			// Fire-and-forget handlers outlive the caller, whose scope may be disposed under them, so
+			// they run in a scope of their own. A client has one scope for its lifetime, and its
+			// handlers need the scoped state that its UI shows.
+			if (effectiveStrategy is PublisherStrategy.FireAndForget
+				&& DomainContext.RuntimeType is not (DomainRuntimeType.BlazorWasm or DomainRuntimeType.MauiHybrid)) {
+				ownScope = serviceProvider.CreateAsyncScope();
+			}
+
+			var handlers = (ownScope?.ServiceProvider ?? serviceProvider)
 				.GetServices<IDomainEventHandler<TDomainEvent>>()
 				.ToArray();
 
@@ -97,18 +116,13 @@ internal sealed class DomainEventHandlerWrapperImpl<TDomainEvent>
 				return Result.Success;
 			}
 
-			// ----- 2. DETERMINE STRATEGY -----
-			if (strategy.HasValue) {
-				effectiveStrategy = strategy.Value;
-			} else {
-				var attributeStrategy = _strategyCache.GetOrAdd(
-					DomainEventType,
-					static nt => nt.GetCustomAttribute<PublishingStrategyAttribute>()?.Strategy);
-				effectiveStrategy = attributeStrategy ?? defaultStrategy;
-			}
-
 			// ----- 3. PUBLISH -----
 			PublisherLogger.Publishing(logger, domainEventTypeName, handlerCount, effectiveStrategy);
+
+			// The background work disposes the scope once its handlers finish.
+			var handlerScope = ownScope;
+			ownScope = null;
+
 			var result = effectiveStrategy switch {
 				PublisherStrategy.Sequential =>
 					await publisher.PublishSequentialAsync((TDomainEvent)domainEvent, handlers, false, cancellationToken),
@@ -117,7 +131,7 @@ internal sealed class DomainEventHandlerWrapperImpl<TDomainEvent>
 				PublisherStrategy.Parallel =>
 					await publisher.PublishParallelAsync((TDomainEvent)domainEvent, handlers, cancellationToken),
 				PublisherStrategy.FireAndForget =>
-					await publisher.PublishFireAndForgetAsync((TDomainEvent)domainEvent, handlers),
+					await publisher.PublishFireAndForgetAsync((TDomainEvent)domainEvent, handlers, handlerScope),
 				_ => Result.Fail(
 					new InvalidOperationException($"Unknown publisher strategy: {effectiveStrategy}"))
 			};
@@ -135,6 +149,10 @@ internal sealed class DomainEventHandlerWrapperImpl<TDomainEvent>
 		} catch (Exception ex) {
 			RecordTelemetry(false, handlerCount, effectiveStrategy, ex);
 			return Result.Fail(ex);
+		} finally {
+			if (ownScope is { } unusedScope) {
+				await unusedScope.DisposeAsync();
+			}
 		}
 
 	}

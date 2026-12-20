@@ -15,6 +15,9 @@ internal sealed class TestRemoteClient(HttpClient client)
 
 	public Task<Result<T>> GetJson<T>(string endpoint) => this.GetAsync<T>(endpoint);
 
+	public Task<Result<(byte[] Content, string FileName)>> Download(string endpoint) =>
+		this.DownloadFileContentAsync(endpoint);
+
 	public Task<Result<T>> Retry<T>(Func<CancellationToken, Task<Result<T>>> operation, int maxAttempts) =>
 		this.WithRetryAsync(operation, maxAttempts);
 

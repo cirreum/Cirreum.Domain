@@ -1,6 +1,7 @@
 namespace Cirreum.Conductor;
 
 using Cirreum.Conductor.Internal;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 
 /// <summary>
@@ -133,7 +134,8 @@ sealed class Publisher(
 
 	internal Task<Result> PublishFireAndForgetAsync<TDomainEvent>(
 		TDomainEvent domainEvent,
-		IDomainEventHandler<TDomainEvent>[] handlers)
+		IDomainEventHandler<TDomainEvent>[] handlers,
+		AsyncServiceScope? handlerScope)
 		where TDomainEvent : IDomainEvent {
 
 		// Fire and forget with parallel execution
@@ -152,6 +154,14 @@ sealed class Publisher(
 				await Task.WhenAll(tasks);
 			} catch {
 				// Swallow - individual exceptions already logged
+			}
+
+			if (handlerScope is { } scope) {
+				try {
+					await scope.DisposeAsync();
+				} catch (Exception ex) {
+					logger.LogError(ex, "Disposing the scope of fire-and-forget handlers failed");
+				}
 			}
 		}, CancellationToken.None);
 

@@ -113,7 +113,7 @@ public static class RoleDefinitionScanner {
 				.ToArray();
 
 			if (missingCustomRoles.Length > 0) {
-				var missingRoles = string.Join(", ", registeredRoleSet.Select(r => r.ToString()));
+				var missingRoles = string.Join(", ", missingCustomRoles.Distinct().Select(r => r.ToString()));
 				logger.LogUnregisteredRolesInHierarchy(type.FullName, missingRoles);
 				return false;
 			}

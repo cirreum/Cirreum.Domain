@@ -1,6 +1,7 @@
 namespace Cirreum;
 
 using Cirreum.Security;
+using System.Globalization;
 using System.Security.Claims;
 using System.Text.Json;
 
@@ -80,7 +81,7 @@ public class ClaimsUserProfileEnricher : IUserProfileEnricher {
 					profile.Birthdate = claim.Value;
 					break;
 				case "updated_at":
-					if (claim.Value.HasValue() && DateTimeOffset.TryParse(claim.Value, out var updatedAt)) {
+					if (TryReadTimestamp(claim.Value, out var updatedAt)) {
 						profile.UpdatedAt = updatedAt;
 					}
 					break;
@@ -122,6 +123,16 @@ public class ClaimsUserProfileEnricher : IUserProfileEnricher {
 	/// can consolidate on: every client gets a best-effort value from claims alone, and any
 	/// provider-specific enrichment only ever improves on it.
 	/// </remarks>
+	// OpenID Connect sends updated_at as seconds since 1970; some providers send a date string.
+	private static bool TryReadTimestamp(string value, out DateTimeOffset timestamp) {
+		if (long.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out var seconds)
+			&& seconds <= DateTimeOffset.MaxValue.ToUnixTimeSeconds()) {
+			timestamp = DateTimeOffset.FromUnixTimeSeconds(seconds);
+			return true;
+		}
+		return DateTimeOffset.TryParse(value, out timestamp);
+	}
+
 	private static void ProcessDisplayName(UserProfile profile, ClaimsIdentity identity) {
 		// ResolveName, not FindFirst("name"): it walks name -> Identity.Name -> NameClaimType, so a
 		// provisioned name lands here even when the provider configured a name claim type that is
@@ -155,21 +166,31 @@ public class ClaimsUserProfileEnricher : IUserProfileEnricher {
 	}
 
 	private static void ProcessDirectoryGroups(UserProfile profile, ClaimsIdentity identity) {
+		var groups = new List<UserProfileMembership>();
 		foreach (var claim in identity.Claims.Where(c => c.Type is "groups")) {
 			List<string> groupValues;
 			try {
 				groupValues = JsonSerializer.Deserialize<List<string>>(claim.Value) ?? [];
 			} catch (JsonException) {
-				groupValues = [.. claim.Value.Split([' ', ','], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)];
+				// Not split on spaces: "Domain Admins" is one group.
+				groupValues = [.. claim.Value.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)];
 			}
 
 			foreach (var group in groupValues) {
-				profile.Organization.DirectoryGroupsRaw.Add(new UserProfileMembership(
+				groups.Add(new UserProfileMembership(
 					group,
 					group,
 					UserProfileMembershipType.DirectoryGroup
 				));
 			}
+		}
+
+		// A new list each time: profiles start out sharing the one in UserProfileOrganization.Empty, so
+		// adding to it would show this user's groups to everyone.
+		if (groups.Count > 0) {
+			profile.Organization = profile.Organization with {
+				DirectoryGroupsRaw = [.. profile.Organization.DirectoryGroupsRaw, .. groups]
+			};
 		}
 	}
 

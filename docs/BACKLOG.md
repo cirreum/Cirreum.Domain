@@ -19,41 +19,6 @@ upgrade, a coordinated multi-repo rollout).
 
 ## Queued
 
-### Cached owner lookups can return another owner's data
-
-- **SemVer:** Patch
-- **Trigger:** the next Domain release, first item. Security: affects v5.2.1. Needs `Cirreum.Contracts` 6.4.0. Fix on .NET 10 and carry to the .NET 11 branch.
-- **Noted:** 2026-12-19
-
-Both cases affect `IOwnerCacheableLookupOperation<T>` when a cache service is registered (the default is
-no caching). Confirmed 2026-12-19 with tests through the real pipeline.
-
-1. **No `OwnerId` supplied.** `OperationGrantEvaluator.EvaluateLookup` denies this only for Global callers.
-   Tenant callers pass, and the key becomes `owner::boundary:Tenant:{CacheKey}` for every tenant. The
-   handler does the ownership check, so a cache hit skips it: a caller with no grant on company-1 received
-   company-1's data after another caller had loaded it.
-2. **Parallel lookups in one request.** `CacheKeyContext` is scoped, so a second lookup overwrites the
-   first one's prefix and `owner:` tag before it reaches the cache. Company-1's data was stored under, and
-   returned for, company-2's key. The values also stay set for later cached queries in the same request.
-
-In `QueryCaching`, take the partition from the operation, which keeps Conductor unaware of grants:
-
-- `ICachePartitioned` with a partition: key `{partition}:boundary:{boundary}:{CacheKey}`, as today, with the
-  partition as a tag.
-- `ICachePartitioned` without one: do not cache; run the handler every time.
-- Anything else: the plain `CacheKey`.
-
-Tags are the partition, then `context.ExtraCacheTags`, then the operation's `CacheTags`. Stop setting
-`CacheKeyContext` in `OperationGrantEvaluator`. Keep denying Global callers that name no owner. This was
-tried on 2026-12-19 against a 6.4.0 build and passes the four tests it needs:
-
-- Two companies that each name their own owner do not share an entry.
-- Two companies that name no owner both run the handler.
-- Parallel lookups in one request each keep their own key and tag.
-- The owner is in the key when the grant check does not run.
-
-`QueryCachingTests.KeyAndTags_IncludeTheContextPrefixAndExtraTags` tests the old object; replace it.
-
 ### Move to Contracts 7.0
 
 - **SemVer:** Major
@@ -62,54 +27,13 @@ tried on 2026-12-19 against a 6.4.0 build and passes the four tests it needs:
 
 `Cirreum.Contracts` 7.0.0-preview.1 changes two things that Domain must take up:
 
-- **`CacheKeyContext` is removed.** The fix for cached owner lookups (above) already stops using it; also
-  remove its registration in `CacheServiceCollectionExtensions`.
+- **`CacheKeyContext` is removed.** The framework stopped setting it in 5.2.2. Also remove its registration
+  in `CacheServiceCollectionExtensions`, the unread parameter of `OperationGrantEvaluator`, and its use in
+  `QueryCaching`, which is there only for applications that set it themselves.
 - **`OperationContext<T>.ParentOperationId` is new** and is `null` until `OperationContextFactory` supplies
   it. It is the id of the operation that dispatched this one. Keep the current operation in an
   `AsyncLocal`, restore it when a nested dispatch ends, and test nested operations that run in parallel.
   Do not read it from `Activity.Current`: the parent span may be missing when the trace is not sampled.
-
-### An unknown `app:` role is accepted when Warning logging is off
-
-- **SemVer:** Patch
-- **Trigger:** the next Domain release. Fix on .NET 10 and carry to the .NET 11 branch.
-- **Noted:** 2026-12-19
-
-In `AuthorizationRoleRegistryBase.IsValidRole`, `return false` sits inside the `IsEnabled(LogLevel.Warning)`
-check, so with that level off an unknown `app:` role is reported as valid. Not reachable today, because
-`Role` does not let an app construct one. Found by reading, not reproduced. Move the `return` outside the check.
-
-### `RemoteClient` reports status 500 when the error body has no status
-
-- **SemVer:** Patch
-- **Trigger:** the next Domain release. Fix on .NET 10 and carry to the .NET 11 branch.
-- **Noted:** 2026-12-19
-
-`ApiException.Model.StatusCode` comes only from the response body. A body that is empty, is not JSON,
-or has no `status` leaves the model's default of 500, so a 404, 429 or 503 from a proxy, a gateway or
-another company's API reads as a server error. Confirmed 2026-12-19 with a test for each.
-
-In `ParseErrorResponse`, set the model's status from `response.StatusCode` when the body does not give
-one, including in the default model. A problem document sent with a 200 keeps the status in its body.
-
-Decide separately whether `IsTransient` should retry a 429 or 503: today no `ApiException` is retried.
-
-### Correlation ids are random when the trace is not sampled
-
-- **SemVer:** Patch
-- **Trigger:** the next Domain release. Fix on .NET 10 and carry to the .NET 11 branch.
-- **Noted:** 2026-12-18
-
-`OperationContextFactory` takes `OperationId` and `CorrelationId` from the operation's own span. When
-the request's trace is not sampled that span is not created, and each operation falls back to its own
-random `CorrelationId`: nested operations in one request cannot be linked, and the id matches nothing
-in the request's logs. The server and console hosts sample 20% of traces outside development, so
-this is most production requests. The missing spans were confirmed 2026-12-18 in a scratch ASP.NET
-Core app with the sampler set to 0.
-
-The request's activity is still current, so fall back to `Activity.Current?.TraceId` before a random
-id. Test with a parent activity and no listener on Conductor's source: two nested operations share
-the parent's trace id and have different operation ids.
 
 ### Remove inert telemetry members
 
@@ -148,3 +72,65 @@ Latent today — these operations are sent to the server that enforces them, not
 Decide whether the boot-time check should take the grant gate's presence into account, and what a
 host without one should be told about its grants-only operations, before changing it: failing the
 boot of a client that never dispatches them would be worse than the gap.
+
+### An operation can run with no authorization check that applies to it
+
+- **SemVer:** Major
+- **Trigger:** the Domain .NET 11 branch.
+- **Noted:** 2026-12-19
+
+An authorizable operation with no `IAuthorizer<T>` is denied only when the application has no constraint
+and no policy at all. One policy that does not apply to the operation is enough for it to run. Confirmed
+2026-12-19 with a test. Deny when nothing that applies to the operation ran. Major because operations that
+run today would be denied.
+
+### Grants are not enforced when no grant provider is registered
+
+- **SemVer:** Major
+- **Trigger:** the Domain .NET 11 branch.
+- **Noted:** 2026-12-19
+
+Without `AddOperationGrants`, a server runs granted operations with no owner check: a caller wrote to
+another company in a test on 2026-12-19. Deny them, or fail at startup. Decide it together with
+"Grantable operations on a host that does not run the grant gate".
+
+### An `IAuthorizer<T>` that does not derive from `AuthorizerBase<T>` is ignored
+
+- **SemVer:** Major
+- **Trigger:** the Domain .NET 11 branch.
+- **Noted:** 2026-12-19
+
+It is registered but never run. Confirmed 2026-12-19 with a test. Run it, or fail at startup. At the same
+time, register every matching interface of a class that implements several `IAuthorizer<T>` or
+`IValidator<T>`: only the first is registered, here and in `AuthorizationStartupValidator`.
+
+### `RemoteClient` throws a timeout as a cancellation
+
+- **SemVer:** Major
+- **Trigger:** the Domain .NET 11 branch.
+- **Noted:** 2026-12-19
+
+An `HttpClient` timeout is thrown as `TaskCanceledException`, so a caller cannot tell it from its own
+cancellation, and it is the one network failure that is not returned as a failed result. Return it when the
+caller's token is not cancelled. Major because applications may catch the exception. Decide at the same time
+whether `IsTransient` should retry a 429 or 503: today no `ApiException` is retried.
+
+### Keep registered roles per host, not per process
+
+- **SemVer:** Major
+- **Trigger:** the Domain .NET 11 branch.
+- **Noted:** 2026-12-19
+
+`AuthorizationRoleRegistryBase._registeredRoles` is static, so hosts in one process, mostly test hosts, see
+each other's roles. Its cache of effective roles became an instance field in 5.2.2. This field is
+`protected internal`, so changing it breaks a derived class that uses it. No Cirreum package does.
+
+### A direct authorization check inside a handler replaces its grant
+
+- **SemVer:** Major
+- **Trigger:** the Domain .NET 11 branch.
+- **Noted:** 2026-12-19
+
+Since 5.2.2 each dispatched operation has its own grant. A handler that calls `IAuthorizationEvaluator`
+itself, for another operation, still replaces its own. Decide whether a direct check should have a grant
+of its own, and how its caller would then read it.

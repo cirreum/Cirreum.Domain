@@ -53,8 +53,13 @@ internal static class OperationContextFactory {
 
 		var operationId = activity?.SpanId.ToString()
 			?? ActivitySpanId.CreateRandom().ToHexString();
-		var correlationId = activity?.TraceId.ToString()
-			?? ActivityTraceId.CreateRandom().ToHexString();
+
+		// This operation has no activity of its own when the trace is not sampled, but the request's is
+		// still current. Its trace id is the one in the request's logs, and nested operations share it.
+		var trace = activity ?? Activity.Current;
+		var correlationId = trace is { IdFormat: ActivityIdFormat.W3C }
+			? trace.TraceId.ToString()
+			: ActivityTraceId.CreateRandom().ToHexString();
 
 		return OperationContext<TOperation>.Create(
 			userState,

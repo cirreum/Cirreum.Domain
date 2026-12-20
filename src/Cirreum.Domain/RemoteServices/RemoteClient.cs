@@ -4,6 +4,7 @@ using Cirreum.Exceptions;
 using Microsoft.Extensions.Logging;
 using System;
 using System.Diagnostics;
+using System.Net;
 using System.Net.Http;
 using System.Net.Http.Json;
 using System.Reflection;
@@ -1302,12 +1303,16 @@ public abstract class RemoteClient {
 			endpoint,
 			async (response, ct) => {
 				var data = await response.Content.ReadAsByteArrayAsync(ct);
-				var fileName =
-					response.Content.Headers.ContentDisposition?.FileName?.Trim('"') ??
-					response.Content.Headers.ContentDisposition?.Name?.Trim('"');
+				var disposition = response.Content.Headers.ContentDisposition;
 
-				if (!string.IsNullOrEmpty(fileName)) {
-					fileName = Uri.UnescapeDataString(fileName);
+				// filename* carries the full name, already decoded. filename is its fallback, in which a
+				// server replaces the characters that do not fit.
+				var fileName = disposition?.FileNameStar;
+				if (string.IsNullOrEmpty(fileName)) {
+					fileName = disposition?.FileName?.Trim('"') ?? disposition?.Name?.Trim('"');
+					if (!string.IsNullOrEmpty(fileName)) {
+						fileName = Uri.UnescapeDataString(fileName);
+					}
 				}
 				fileName ??= "unknown";
 
@@ -1384,8 +1389,15 @@ public abstract class RemoteClient {
 	/// <returns>An ExceptionModel representing the error details.</returns>
 	private async Task<ExceptionModel> ParseErrorResponse(HttpResponseMessage response) {
 		try {
-			return await response.Content.ReadFromJsonAsync<ExceptionModel>(this.JsonOptions)
-				?? CreateDefaultExceptionModel(response.ReasonPhrase);
+			var body = await response.Content.ReadAsStringAsync();
+			var model = JsonSerializer.Deserialize<ExceptionModel>(body, this.JsonOptions);
+			if (model is null) {
+				return CreateDefaultExceptionModel(response, response.ReasonPhrase);
+			}
+			if (!HasStatus(body)) {
+				model.StatusCode = ResolveStatusCode(response);
+			}
+			return model;
 		} catch {
 			string? message = null;
 			try {
@@ -1394,16 +1406,33 @@ public abstract class RemoteClient {
 				this.Logger.LogWarning(ex, "Failed to read error response content");
 			}
 
-			return CreateDefaultExceptionModel(message ?? response.ReasonPhrase);
+			return CreateDefaultExceptionModel(response, message ?? response.ReasonPhrase);
 		}
 	}
+
+	private static bool HasStatus(string body) {
+		using var document = JsonDocument.Parse(body);
+		return document.RootElement.EnumerateObject()
+			.Any(p => p.Name.Equals("status", StringComparison.OrdinalIgnoreCase));
+	}
+
+	/// <summary>
+	/// The status of an error whose body does not give one. A success status cannot describe an error,
+	/// so it becomes 500.
+	/// </summary>
+	private static HttpStatusCode ResolveStatusCode(HttpResponseMessage response) =>
+		response.IsSuccessStatusCode
+			? HttpStatusCode.InternalServerError
+			: response.StatusCode;
 
 	/// <summary>
 	/// Creates a default exception model when error parsing fails.
 	/// </summary>
+	/// <param name="response">The response the error came from.</param>
 	/// <param name="detail">The error detail message.</param>
 	/// <returns>A default ExceptionModel with the provided detail.</returns>
-	private static ExceptionModel CreateDefaultExceptionModel(string? detail) => new() {
+	private static ExceptionModel CreateDefaultExceptionModel(HttpResponseMessage response, string? detail) => new() {
+		StatusCode = ResolveStatusCode(response),
 		Detail = detail ?? "Unknown error",
 		Title = "Unknown Error",
 		Failures = []

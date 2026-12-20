@@ -34,7 +34,8 @@ internal sealed class OperationHandlerWrapperImpl<TOperation>
 		// ----- 3. FAST PATH: zero intercepts — no telemetry, no context, no cursor, no async -----
 		if (intercepts is ICollection<IIntercept<TOperation, Unit>> { Count: 0 }) {
 			try {
-				return handler.HandleAsync(Unsafe.As<TOperation>(request), cancellationToken);
+				var task = handler.HandleAsync(Unsafe.As<TOperation>(request), cancellationToken);
+				return task.IsCompletedSuccessfully ? task : ConvertExceptionsAsync(task);
 			} catch (Exception ex) when (!ex.IsFatal()) {
 				return Task.FromResult(Result.Fail(ex));
 			}
@@ -42,6 +43,18 @@ internal sealed class OperationHandlerWrapperImpl<TOperation>
 
 		// ----- 4. PIPELINE PATH: intercepts present — full telemetry + context -----
 		return OperationHandlerWrapperImpl<TOperation>.HandleWithPipelineAsync(request, serviceProvider, handler, intercepts, cancellationToken);
+	}
+
+	/// <summary>
+	/// Returns what the handler throws as a failed result, as the pipeline path does. Cancellation
+	/// is thrown on both.
+	/// </summary>
+	private static async Task<Result> ConvertExceptionsAsync(Task<Result> handlerTask) {
+		try {
+			return await handlerTask.ConfigureAwait(false);
+		} catch (Exception ex) when (ex is not OperationCanceledException && !ex.IsFatal()) {
+			return Result.Fail(ex);
+		}
 	}
 
 	/// <summary>

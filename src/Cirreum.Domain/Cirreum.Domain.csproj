@@ -21,11 +21,11 @@
 			The provider abstraction packages alongside it are NOT referenced — composition
 			happens in the runtime layer.
 		-->
-		<PackageReference Include="Cirreum.Contracts" Version="6.3.0" />
+		<PackageReference Include="Cirreum.Contracts" Version="6.4.0" />
 
 		<!-- Foundation peer NuGets — used directly and NOT transitive via Contracts -->
-		<PackageReference Include="Cirreum.Exceptions" Version="1.1.1" />
-		<PackageReference Include="Cirreum.Logging.Deferred" Version="1.0.122" />
+		<PackageReference Include="Cirreum.Exceptions" Version="1.2.0" />
+		<PackageReference Include="Cirreum.Logging.Deferred" Version="1.0.123" />
 
 		<!-- External NuGets -->
 		<PackageReference Include="FluentValidation" Version="12.2.0" />

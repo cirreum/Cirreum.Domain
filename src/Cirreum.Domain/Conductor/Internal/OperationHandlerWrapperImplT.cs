@@ -39,7 +39,8 @@ internal sealed class OperationHandlerWrapperImpl<TOperation, TResultValue>
 		// and converted to Result.Fail to preserve the dispatcher's "no-throw" contract.
 		if (intercepts is ICollection<IIntercept<TOperation, TResultValue>> { Count: 0 }) {
 			try {
-				return handler.HandleAsync(Unsafe.As<TOperation>(request), cancellationToken);
+				var task = handler.HandleAsync(Unsafe.As<TOperation>(request), cancellationToken);
+				return task.IsCompletedSuccessfully ? task : ConvertExceptionsAsync(task);
 			} catch (Exception ex) when (!ex.IsFatal()) {
 				return Task.FromResult(Result<TResultValue>.Fail(ex));
 			}
@@ -47,6 +48,18 @@ internal sealed class OperationHandlerWrapperImpl<TOperation, TResultValue>
 
 		// ----- 4. PIPELINE PATH: intercepts present — full telemetry + context -----
 		return OperationHandlerWrapperImpl<TOperation, TResultValue>.HandleWithPipelineAsync(request, serviceProvider, handler, intercepts, cancellationToken);
+	}
+
+	/// <summary>
+	/// Returns what the handler throws as a failed result, as the pipeline path does. Cancellation
+	/// is thrown on both.
+	/// </summary>
+	private static async Task<Result<TResultValue>> ConvertExceptionsAsync(Task<Result<TResultValue>> handlerTask) {
+		try {
+			return await handlerTask.ConfigureAwait(false);
+		} catch (Exception ex) when (ex is not OperationCanceledException && !ex.IsFatal()) {
+			return Result<TResultValue>.Fail(ex);
+		}
 	}
 
 	/// <summary>

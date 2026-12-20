@@ -118,12 +118,15 @@ public static class GrantServiceCollectionExtensions {
 		IConfiguration? configuration = null,
 		Action<OperationGrantCacheSettings>? configureCaching = null) {
 
-		// Only register once.
-		if (services.Any(sd => sd.ServiceType == typeof(OperationGrantCacheSettings))) {
+		// Register once. Settings that AddOperationGrants registered with defaults can still be configured.
+		var registered = services.FirstOrDefault(sd => sd.ServiceType == typeof(OperationGrantCacheSettings));
+		var settings = registered?.ImplementationInstance as OperationGrantCacheSettings;
+		if (registered is not null && settings is not { IsUnconfigured: true }) {
 			return;
 		}
 
-		var settings = new OperationGrantCacheSettings();
+		settings ??= new OperationGrantCacheSettings();
+		settings.IsUnconfigured = configuration is null && configureCaching is null;
 
 		if (configuration is not null) {
 			var section = configuration.GetSection(OperationGrantCacheSettings.SectionPath);
@@ -131,6 +134,11 @@ public static class GrantServiceCollectionExtensions {
 		}
 
 		configureCaching?.Invoke(settings);
+
+		if (registered is not null) {
+			return;
+		}
+
 		services.AddSingleton(settings);
 
 		services.TryAddSingleton<IOperationGrantCacheInvalidator, OperationGrantCacheInvalidator>();

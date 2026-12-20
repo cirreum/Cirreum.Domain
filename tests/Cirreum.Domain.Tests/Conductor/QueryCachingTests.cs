@@ -114,7 +114,7 @@ public class QueryCachingTests {
 	}
 
 	[Fact]
-	public async Task KeyAndTags_IncludeTheContextPrefixAndExtraTags() {
+	public async Task KeyAndTags_IncludeWhatTheApplicationSetsOnTheKeyContext() {
 		var keyContext = new CacheKeyContext();
 		keyContext.SetPrefix("owner:company-1");
 		keyContext.SetExtraTags(["owner:company-1"]);

@@ -281,7 +281,7 @@ internal sealed class ResourceAccessEvaluator(
 		}
 
 		var ancestorStartIndices = new List<(string Id, int StartIndex)>();
-		var reachedRoot = false;
+		var applyRootDefaults = false;
 
 		for (var i = 0; i < ancestorIds.Count; i++) {
 			cancellationToken.ThrowIfCancellationRequested();
@@ -295,8 +295,8 @@ internal sealed class ResourceAccessEvaluator(
 
 			// Cache hit at this position — append cached entries and stop
 			if (i == batchUntil && cachedTail is not null) {
+				// They already hold everything that ancestor has, root defaults included
 				entries.AddRange(cachedTail.Entries);
-				reachedRoot = true; // cached entries include root defaults
 				break;
 			}
 
@@ -310,18 +310,18 @@ internal sealed class ResourceAccessEvaluator(
 			entries.AddRange(ancestor.AccessList);
 
 			if (!ancestor.InheritPermissions) {
-				reachedRoot = true;
+				// Inheritance stops here; root defaults lie beyond, unless this ancestor is the root
+				applyRootDefaults = provider.GetParentId(ancestor) is null;
 				break;
 			}
 
 			// Last ancestor in the chain — we've reached the root
 			if (i == ancestorIds.Count - 1) {
-				reachedRoot = true;
+				applyRootDefaults = true;
 			}
 		}
 
-		// Merge root defaults if we reached the root
-		if (reachedRoot && cachedTail is null) {
+		if (applyRootDefaults) {
 			entries.AddRange(provider.RootDefaults);
 		}
 
@@ -353,7 +353,7 @@ internal sealed class ResourceAccessEvaluator(
 		}
 
 		var parentId = provider.GetParentId(resource);
-		var reachedRoot = parentId is null;
+		var applyRootDefaults = parentId is null;
 
 		while (parentId is not null) {
 			cancellationToken.ThrowIfCancellationRequested();
@@ -367,9 +367,8 @@ internal sealed class ResourceAccessEvaluator(
 			// Sibling optimization: check if parent was already resolved
 			var parentCacheKey = BuildCacheKey<T>(parentId);
 			if (parentCacheKey is not null && this._cache.TryGetValue(parentCacheKey, out var parentCached)) {
+				// They already hold everything the parent has, root defaults included
 				entries.AddRange(parentCached.Entries);
-				// Parent's effective already includes its ancestors + root defaults
-				reachedRoot = true;
 				break;
 			}
 
@@ -384,26 +383,25 @@ internal sealed class ResourceAccessEvaluator(
 			entries.AddRange(parent.AccessList);
 
 			if (!parent.InheritPermissions) {
-				// Inheritance broken at parent
-				reachedRoot = true;
+				// Inheritance stops here; root defaults lie beyond, unless this parent is the root
+				applyRootDefaults = provider.GetParentId(parent) is null;
 				break;
 			}
 
 			parentId = provider.GetParentId(parent);
 			if (parentId is null) {
-				reachedRoot = true;
+				applyRootDefaults = true;
 			}
 		}
 
-		// Merge root defaults if we reached the root
-		if (reachedRoot) {
+		if (applyRootDefaults) {
 			entries.AddRange(provider.RootDefaults);
 		}
 	}
 
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
 	private static string? BuildCacheKey<T>(string? resourceId) =>
-		resourceId is not null ? $"{typeof(T).Name}:{resourceId}" : null;
+		resourceId is not null ? $"{typeof(T).FullName}:{resourceId}" : null;
 
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
 	private static void EmitTelemetry(string resourceType, string decision, string reason) {

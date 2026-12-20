@@ -32,9 +32,10 @@ internal static class TypeCache {
 
 	/// <summary>
 	/// Cache for typed operation handlers (IOperation&lt;TResultValue&gt;).
-	/// Stores as object because different TResultValue types share the same cache.
+	/// Stores as object because different TResultValue types share the same cache. The result type is
+	/// part of the key: IOperation is covariant, so one operation can be dispatched as several.
 	/// </summary>
-	internal static readonly ConcurrentDictionary<Type, object> ResponseHandlers = new();
+	internal static readonly ConcurrentDictionary<(Type Operation, Type Result), object> ResponseHandlers = new();
 
 	/// <summary>
 	/// Cache for domainEvent handler wrappers.

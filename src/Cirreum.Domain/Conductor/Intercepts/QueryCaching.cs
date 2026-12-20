@@ -36,8 +36,24 @@ sealed class QueryCaching<TOperation, TResultValue>
 		OperationHandlerDelegate<TOperation, TResultValue> next,
 		CancellationToken cancellationToken) {
 
-		var cacheKey = this.ComposeCacheKey(context.Operation.CacheKey);
-		var cacheTags = this.ComposeCacheTags(context.Operation.CacheTags);
+		// The partition comes from the operation itself, never from state shared by the request, so
+		// operations that run side by side cannot pick up each other's partition.
+		string? partition = null;
+		if (context.Operation is ICachePartitioned partitioned) {
+			partition = partitioned.CachePartition;
+			if (string.IsNullOrWhiteSpace(partition)) {
+				// Only the handler can tell who the result belongs to, so it has to run every time.
+				if (this._logger.IsEnabled(LogLevel.Debug)) {
+					this._logger.LogDebug(
+						"Not caching {QueryType}: the operation does not name its cache partition",
+						context.OperationType);
+				}
+				return await next(context, cancellationToken);
+			}
+		}
+
+		var cacheKey = this.ComposeCacheKey(context, partition);
+		var cacheTags = this.ComposeCacheTags(context, partition);
 
 		if (this._logger.IsEnabled(LogLevel.Information)) {
 			this._logger.LogInformation(
@@ -99,19 +115,25 @@ sealed class QueryCaching<TOperation, TResultValue>
 		);
 	}
 
-	private string ComposeCacheKey(string baseKey) =>
-		this._cacheKeyContext.KeyPrefix is not null
-			? $"{this._cacheKeyContext.KeyPrefix}:{baseKey}"
-			: baseKey;
+	private string ComposeCacheKey(OperationContext<TOperation> context, string? partition) {
+		var key = partition is null
+			? context.Operation.CacheKey
+			: $"{partition}:boundary:{context.UserState.AuthenticationBoundary}:{context.Operation.CacheKey}";
 
-	private string[]? ComposeCacheTags(string[]? baseTags) {
-		var extra = this._cacheKeyContext.ExtraTags;
-		if (extra is null) {
-			return baseTags;
-		}
-		return baseTags is null or { Length: 0 }
-			? extra
-			: [.. extra, .. baseTags];
+		// Only an application sets this prefix; the framework does not.
+		return this._cacheKeyContext.KeyPrefix is { } prefix
+			? $"{prefix}:{key}"
+			: key;
+	}
+
+	private string[]? ComposeCacheTags(OperationContext<TOperation> context, string? partition) {
+		string[] tags = [
+			.. partition is null ? (string[])[] : [partition],
+			.. this._cacheKeyContext.ExtraTags ?? [],
+			.. context.ExtraCacheTags,
+			.. context.Operation.CacheTags ?? []
+		];
+		return tags.Length == 0 ? null : tags;
 	}
 
 }

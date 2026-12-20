@@ -28,10 +28,15 @@ using System.Diagnostics;
 /// lookup. This evaluator is sealed with no virtual extension points.
 /// </para>
 /// </remarks>
+/// <param name="grantFactory">Resolves the caller's grant.</param>
+/// <param name="grantAccessor">Receives the resolved grant for the operation.</param>
+/// <param name="cacheKeyContext">No longer used. A cached lookup takes its partition from the operation.</param>
+#pragma warning disable CS9113 // Unread; kept because removing a public constructor parameter is a breaking change.
 public sealed class OperationGrantEvaluator(
 	IOperationGrantFactory grantFactory,
 	IOperationGrantAccessor grantAccessor,
 	CacheKeyContext cacheKeyContext) {
+#pragma warning restore CS9113
 
 	/// <summary>
 	/// Evaluates the grant-aware scope gate against the authorizable object in the given context.
@@ -166,7 +171,6 @@ public sealed class OperationGrantEvaluator(
 			if (!grant.Contains(lookup.OwnerId!)) {
 				return Deny(DenyCodes.OwnerNotInReach, "Requested owner is not in the caller's granted access.");
 			}
-			this.StampCacheKeyContext(context, lookup);
 			return Pass();
 		}
 
@@ -179,7 +183,6 @@ public sealed class OperationGrantEvaluator(
 		}
 
 		// OwnerId null — defer to handler (Pattern C). Grant already stashed on accessor.
-		this.StampCacheKeyContext(context, lookup);
 		return Pass();
 	}
 
@@ -195,22 +198,6 @@ public sealed class OperationGrantEvaluator(
 			return Deny(DenyCodes.OwnerNotInReach, "One or more requested owners are not in the caller's granted access.");
 		}
 		return Pass();
-	}
-
-	// Cache key context ————————————————————————————————————————
-
-	private void StampCacheKeyContext<TAuthorizableObject>(
-		AuthorizationContext<TAuthorizableObject> context,
-		IGrantableLookupBase lookup)
-		where TAuthorizableObject : notnull, IAuthorizableObject {
-
-		if (context.AuthorizableObject is not ICacheableOperation) {
-			return;
-		}
-
-		var boundary = context.AuthenticationBoundary;
-		cacheKeyContext.SetPrefix($"owner:{lookup.OwnerId}:boundary:{boundary}");
-		cacheKeyContext.SetExtraTags([$"owner:{lookup.OwnerId}"]);
 	}
 
 	// Helpers ————————————————————————————————————————————————

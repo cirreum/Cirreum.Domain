@@ -46,9 +46,10 @@ sealed class GrantedLookupAudit<TOperation, TResultValue>(
 
 		var result = await next(context, cancellationToken).ConfigureAwait(false);
 
-		// If the handler completed a Pattern C lookup without ever reading the accessor,
-		// no ownership check ran. Surface this so it's visible in traces and logs.
-		if (isPatternC && !grantAccessor.WasRead) {
+		// If the handler returned data from a Pattern C lookup without ever reading the accessor,
+		// no ownership check ran. Surface this so it's visible in traces and logs. A failed lookup
+		// (not found, for example) returned nothing to check.
+		if (isPatternC && result.IsSuccess && !grantAccessor.WasRead) {
 			GrantedLookupAuditLogging.PatternCBypassDetected(logger, typeof(TOperation).Name);
 			Activity.Current?.SetTag(AuthorizationTelemetry.PatternCBypassTag, true);
 		}

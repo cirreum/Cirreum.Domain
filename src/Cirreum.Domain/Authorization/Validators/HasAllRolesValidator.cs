@@ -21,7 +21,7 @@ public class HasAllRolesValidator<T>(
 
 	static class MessageFormatting {
 		/// <summary>
-		/// Creates a natural-sounding list with proper "or" placement for role lists
+		/// Creates a natural-sounding list with proper "and" placement for role lists
 		/// </summary>
 		public static string FormatRoleList(IEnumerable<Role> roles) {
 			if (roles == null) {
@@ -45,12 +45,12 @@ public class HasAllRolesValidator<T>(
 			}
 
 			if (filteredRoles.Count == 2) {
-				return $"{filteredRoles[0]} or {filteredRoles[1]}";
+				return $"{filteredRoles[0]} and {filteredRoles[1]}";
 			}
 
-			// For 3 or more items, format as "a, b, or c"
+			// For 3 or more items, format as "a, b, and c"
 			var allButLast = string.Join(", ", filteredRoles.Take(filteredRoles.Count - 1));
-			return $"{allButLast}, or {filteredRoles.Last()}";
+			return $"{allButLast}, and {filteredRoles.Last()}";
 		}
 	}
 
