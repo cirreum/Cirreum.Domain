@@ -44,7 +44,7 @@ public class QueryCachingTests {
 	private static async Task<(RecordingCacheService Cache, Result<string> Result)> RunAsync(
 		ConductorSettings? conductorSettings = null,
 		CacheSettings? cacheSettings = null,
-		CacheKeyContext? keyContext = null,
+		IReadOnlyList<string>? extraCacheTags = null,
 		Result<string>? handlerResult = null) {
 
 		var cache = new RecordingCacheService();
@@ -52,7 +52,6 @@ public class QueryCachingTests {
 			cache,
 			conductorSettings ?? new ConductorSettings(),
 			cacheSettings ?? new CacheSettings(),
-			keyContext ?? new CacheKeyContext(),
 			NullLogger<QueryCaching<CachedOrdersQuery, string>>.Instance);
 
 		var context = OperationContext<CachedOrdersQuery>.Create(
@@ -61,7 +60,7 @@ public class QueryCachingTests {
 			nameof(CachedOrdersQuery),
 			"op-1",
 			"corr-1",
-			startTimestamp: 0);
+			startTimestamp: 0) with { ExtraCacheTags = extraCacheTags ?? [] };
 
 		var result = await intercept.HandleAsync(
 			context,
@@ -106,7 +105,7 @@ public class QueryCachingTests {
 	}
 
 	[Fact]
-	public async Task KeyAndTags_UseTheQueryValues_WhenNoContextIsSet() {
+	public async Task KeyAndTags_UseTheQueryValues() {
 		var (cache, _) = await RunAsync();
 
 		cache.Key.Should().Be("orders:west");
@@ -114,15 +113,11 @@ public class QueryCachingTests {
 	}
 
 	[Fact]
-	public async Task KeyAndTags_IncludeWhatTheApplicationSetsOnTheKeyContext() {
-		var keyContext = new CacheKeyContext();
-		keyContext.SetPrefix("owner:company-1");
-		keyContext.SetExtraTags(["owner:company-1"]);
+	public async Task Tags_IncludeTheExtraTagsOfTheOperationContext() {
+		var (cache, _) = await RunAsync(extraCacheTags: ["region:west"]);
 
-		var (cache, _) = await RunAsync(keyContext: keyContext);
-
-		cache.Key.Should().Be("owner:company-1:orders:west");
-		cache.Tags.Should().Equal("owner:company-1", "orders");
+		cache.Key.Should().Be("orders:west");
+		cache.Tags.Should().Equal("region:west", "orders");
 	}
 
 	[Fact]

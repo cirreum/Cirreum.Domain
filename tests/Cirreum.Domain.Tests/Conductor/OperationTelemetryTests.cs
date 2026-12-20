@@ -9,6 +9,14 @@ using System.Diagnostics.Metrics;
 
 public class OperationTelemetryTests {
 
+	/// <summary>Only this class dispatches it, so its measurements are not mixed with other tests'.</summary>
+	public sealed record MeasuredCommand : IOperation<string>;
+
+	public sealed class MeasuredCommandHandler : IOperationHandler<MeasuredCommand, string> {
+		public Task<Result<string>> HandleAsync(MeasuredCommand operation, CancellationToken cancellationToken)
+			=> Task.FromResult(Result<string>.Success("measured"));
+	}
+
 	[Fact]
 	public async Task Dispatch_RecordsMetrics_WithoutATraceListener() {
 		var observed = new List<(string Instrument, KeyValuePair<string, object?>[] Tags)>();
@@ -28,7 +36,7 @@ public class OperationTelemetryTests {
 		using var provider = AuthorizationTestHost.Build(user);
 		var dispatcher = provider.GetRequiredService<IDispatcher>();
 
-		var result = await dispatcher.DispatchAsync(new AdminOnlyCommand());
+		var result = await dispatcher.DispatchAsync(new MeasuredCommand());
 
 		result.IsSuccess.Should().BeTrue();
 
@@ -44,7 +52,7 @@ public class OperationTelemetryTests {
 		snapshot.Should().AllSatisfy(o => {
 			o.Instrument.Should().StartWith("cirreum.conductor.");
 			o.Tags.Select(t => t.Key).Should().NotContain([
-				ConductorTelemetry.OperationSucceededTag,
+				"operation.succeeded",
 				ConductorTelemetry.OperationFailedTag,
 				ConductorTelemetry.OperationCanceledTag]);
 			o.Tags.Should().Contain(t => t.Key == ConductorTelemetry.OperationStatusTag && Equals(t.Value, "success"));
@@ -52,7 +60,7 @@ public class OperationTelemetryTests {
 
 		void Capture(Instrument instrument, ReadOnlySpan<KeyValuePair<string, object?>> tags) {
 			var copy = tags.ToArray();
-			if (copy.Any(t => t.Key == ConductorTelemetry.OperationTypeTag && Equals(t.Value, nameof(AdminOnlyCommand)))) {
+			if (copy.Any(t => t.Key == ConductorTelemetry.OperationTypeTag && Equals(t.Value, nameof(MeasuredCommand)))) {
 				lock (observed) {
 					observed.Add((instrument.Name, copy));
 				}

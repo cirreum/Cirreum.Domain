@@ -2,6 +2,7 @@ namespace Cirreum;
 
 using Cirreum.Authorization;
 using Cirreum.Authorization.Operations;
+using Cirreum.Authorization.Operations.Grants;
 using Cirreum.Conductor;
 using Cirreum.Conductor.Configuration;
 using Cirreum.Extensions;
@@ -24,13 +25,16 @@ public static class DomainServicesServiceCollectionExtensions {
 
 	/// <summary>
 	/// Tries to add the default built-in implementation of the
-	/// <see cref="IAuthorizationEvaluator"/> service if one is not already registered.
+	/// <see cref="IAuthorizationEvaluator"/> service, and of the services it uses, if one is not already
+	/// registered.
 	/// </summary>
 	/// <param name="services">The <see cref="IServiceCollection"/> to add the service to.</param>
 	public static void AddDefaultAuthorizationEvaluator(
 		this IServiceCollection services) {
 		services.TryAddScoped<IAuthorizationEvaluator, DefaultAuthorizationEvaluator>();
 		services.TryAddScoped<IAuthorizationContextAccessor, DefaultAuthorizationContextAccessor>();
+		services.TryAddScoped<IOperationGrantAccessor, DefaultOperationGrantAccessor>();
+		services.TryAddScoped<OperationGrantEvaluator>();
 	}
 
 	/// <summary>
@@ -111,20 +115,20 @@ public static class DomainServicesServiceCollectionExtensions {
 		// FluentValidation + authorization (validators, constraints, resource + policy authorizers).
 		services.AddFluentValidationAndAuthorization(assemblies);
 
-		// Boot-time validation: an authorizable operation with no possible authorization
-		// source is denied on every dispatch — fail the boot instead of shipping a dead
-		// operation. Hard failure happens when the host validates the deferred log.
-		var deadOperations = AuthorizationStartupValidator.FindUnauthorizableOperations(
+		// An operation that can only be refused, or an authorizer that can never run, is a mistake to
+		// report now. The host fails the startup when it validates the deferred log.
+		var problems = AuthorizationStartupValidator.FindProblems(
 			assemblies
 				.Where(a => a is not null)
 				.SelectMany(a => a.GetTypes())
-				.Distinct());
-		if (deadOperations.Count > 0) {
+				.Distinct(),
+			services);
+		if (problems.Count > 0) {
 			Logger.CreateDeferredLogger().LogError(
-				"The following authorizable operations have no authorizer, grant surface, "
-				+ "constraint, or policy authorizer and will be denied on every dispatch: {Operations}. "
-				+ "Register an AuthorizerBase<T> (or grant/constraint/policy coverage) for each.",
-				string.Join(", ", deadOperations.Select(t => t.FullName ?? t.Name)));
+				"Authorization is incomplete, and these operations would be refused every time they run. "
+				+ "Give each an AuthorizerBase<T>, a grant interface with a registered grant provider, or an "
+				+ "attribute that an AttributePolicyAuthorizerBase<TAttribute> handles: {Problems}",
+				string.Join(" ", problems));
 		}
 
 		// Conductor — call the internal core with applyDefaultPipeline: true (the built-in
@@ -169,13 +173,14 @@ public static class DomainServicesServiceCollectionExtensions {
 			.SelectMany(a => a!.GetTypes())
 			.Distinct();
 
-		// Normal domain validators — excludes resource authorizers (they implement IValidator<T>
-		// too, but are registered separately below).
+		// Domain validators. An authorizer is also an IValidator<AuthorizationContext<T>>, but is
+		// registered separately below.
 		var normalValidators = from type in availableTypes
-							   where type.IsConcreteClass() &&
-									 !type.ImplementsGenericInterface(resourceAuthorizerType)
-							   let matchingInterface = type.GetFirstMatchingGenericInterface(validatorOpenGenericType)
-							   where matchingInterface != null
+							   where type.IsConcreteClass()
+							   from matchingInterface in GetGenericInterfaces(type, validatorOpenGenericType)
+							   let validated = matchingInterface.GenericTypeArguments[0]
+							   where !validated.IsGenericType
+									 || validated.GetGenericTypeDefinition() != typeof(AuthorizationContext<>)
 							   select (matchingInterface, type);
 
 		foreach (var (validatorInterface, validatorType) in normalValidators) {
@@ -203,8 +208,7 @@ public static class DomainServicesServiceCollectionExtensions {
 		// Resource authorizers.
 		var resourceAuthorizers = from type in availableTypes
 								  where type.IsConcreteClass()
-								  let matchingInterface = type.GetFirstMatchingGenericInterface(resourceAuthorizerType)
-								  where matchingInterface != null
+								  from matchingInterface in GetGenericInterfaces(type, resourceAuthorizerType)
 								  select (matchingInterface, type);
 
 		foreach (var (authorizerInterface, authorizerType) in resourceAuthorizers) {
@@ -212,7 +216,7 @@ public static class DomainServicesServiceCollectionExtensions {
 				serviceType: authorizerInterface,
 				implementationType: authorizerType,
 				lifetime: ServiceLifetime.Transient));
-			services.AddTransient(authorizerType, authorizerType);
+			services.TryAddTransient(authorizerType, authorizerType);
 		}
 
 		// Policy authorizers.
@@ -231,5 +235,9 @@ public static class DomainServicesServiceCollectionExtensions {
 
 		return services;
 	}
+
+	private static IEnumerable<Type> GetGenericInterfaces(Type type, Type openGenericInterface) =>
+		type.GetInterfaces()
+			.Where(i => i.IsGenericType && i.GetGenericTypeDefinition() == openGenericInterface);
 
 }

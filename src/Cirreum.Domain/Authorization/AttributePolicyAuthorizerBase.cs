@@ -16,7 +16,7 @@ using System.Reflection;
 /// to implement specific authorization logic.
 /// </remarks>
 public abstract class AttributePolicyAuthorizerBase<TAttribute>
-	: IPolicyAuthorizer where TAttribute : Attribute {
+	: IOperationPolicyAuthorizer where TAttribute : Attribute {
 
 	// Cache attributes per object type to avoid repeated reflection
 	private static readonly ConcurrentDictionary<Type, TAttribute?> _attributeCache = new();
@@ -62,6 +62,9 @@ public abstract class AttributePolicyAuthorizerBase<TAttribute>
 	/// <summary>
 	/// Gets the attribute from cache or performs reflection and caches the result.
 	/// </summary>
+	bool IOperationPolicyAuthorizer.IsRequestedBy(Type authorizableType) =>
+		GetAttributeCached(authorizableType) is not null;
+
 	private static TAttribute? GetAttributeCached(Type objectType) =>
 		_attributeCache.GetOrAdd(
 			objectType,

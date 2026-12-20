@@ -16,7 +16,7 @@ public class ClaimsUserProfileEnricherTests {
 	public void Group_names_keep_their_spaces(string claim, string[] expected) {
 		var profile = ProfileFor(new Claim("groups", claim));
 
-		profile.Organization.DirectoryGroupsRaw.Select(g => g.Id).Should().Equal(expected);
+		profile.Organization.DirectoryGroups.Select(g => g.Id).Should().Equal(expected);
 	}
 
 	[Theory]

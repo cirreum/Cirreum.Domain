@@ -20,7 +20,7 @@ using System.Linq;
 public static class CacheServiceCollectionExtensions {
 
 	/// <summary>
-	/// Registers the centralized <see cref="CacheSettings"/>, the scoped <see cref="CacheKeyContext"/>, and a
+	/// Registers the centralized <see cref="CacheSettings"/> and a
 	/// no-op default <see cref="ICacheService"/> (caching disabled). Opt into a provider with
 	/// <see cref="AddInMemoryCacheService"/> or an infrastructure package's <c>Add*CacheService</c>.
 	/// Idempotent — safe to call from multiple subsystem registrations.
@@ -51,10 +51,6 @@ public static class CacheServiceCollectionExtensions {
 
 		configureCaching?.Invoke(settings);
 		services.AddSingleton(settings);
-
-		// Scoped cache key context for upstream pipeline stages (e.g. grant evaluation) to stamp key
-		// prefixes and extra tags consumed by QueryCaching.
-		services.TryAddScoped<CacheKeyContext>();
 
 		// Default: no caching (safe). A provider's Add*CacheService call replaces these via AddCacheService.
 		services.TryAddSingleton<ICacheService, NoCacheService>();

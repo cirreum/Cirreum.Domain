@@ -21,7 +21,8 @@ using Cirreum.Conductor;
 /// </remarks>
 sealed class Authorization<TOperation, TResultValue>(
 	IAuthorizationEvaluator authorizer,
-	IOperationGrantAccessor? grantAccessor = null
+	IAuthorizationContextAccessor contextAccessor,
+	IOperationGrantAccessor grantAccessor
 ) : IIntercept<TOperation, TResultValue>
 	where TOperation : IAuthorizableOperationBase {
 
@@ -30,7 +31,9 @@ sealed class Authorization<TOperation, TResultValue>(
 		OperationHandlerDelegate<TOperation, TResultValue> next,
 		CancellationToken cancellationToken) {
 
-		// The grant belongs to this operation alone, including while its handler dispatches others.
+		// The grant and the context belong to this operation alone, including while its handler
+		// dispatches others.
+		(contextAccessor as DefaultAuthorizationContextAccessor)?.BeginOperation();
 		(grantAccessor as DefaultOperationGrantAccessor)?.BeginOperation();
 
 		var authResult = await authorizer

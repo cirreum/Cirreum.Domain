@@ -16,10 +16,9 @@ namespace Cirreum.Authorization.Operations.Grants;
 /// </remarks>
 sealed class DefaultOperationGrantAccessor : IOperationGrantAccessor {
 
-	private readonly AsyncLocal<OperationState?> _operation = new();
-	private OperationState _ambient = new();
+	private readonly OperationLocal<OperationState> _operation = new();
 
-	private OperationState State => this._operation.Value ?? this._ambient;
+	private OperationState State => this._operation.Current;
 
 	public OperationGrant Current {
 		get {
@@ -46,13 +45,10 @@ sealed class DefaultOperationGrantAccessor : IOperationGrantAccessor {
 	/// Starts fresh state for one operation. Call it from the async method that runs the operation:
 	/// the caller's state returns when that method does.
 	/// </summary>
-	internal void BeginOperation() {
-		var state = new OperationState();
-		if (this._operation.Value is null) {
-			this._ambient = state;
-		}
-		this._operation.Value = state;
-	}
+	internal void BeginOperation() => this._operation.BeginOperation();
+
+	/// <inheritdoc cref="OperationLocal{TState}.BeginCheck"/>
+	internal void BeginCheck() => this._operation.BeginCheck();
 
 	private sealed class OperationState {
 		public OperationGrant? Grant { get; set; }

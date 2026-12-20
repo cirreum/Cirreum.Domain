@@ -74,11 +74,6 @@ public static class ConductorTelemetry {
 	public const string OperationStatusTag = "operation.status";
 
 	/// <summary>
-	/// Tag: Operation succeeded (true/false). Not recorded.
-	/// </summary>
-	public const string OperationSucceededTag = "operation.succeeded";
-
-	/// <summary>
 	/// Tag: Operation failed (true/false). Recorded on the dispatch span only.
 	/// </summary>
 	public const string OperationFailedTag = "operation.failed";

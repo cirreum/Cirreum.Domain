@@ -185,11 +185,9 @@ public class ClaimsUserProfileEnricher : IUserProfileEnricher {
 			}
 		}
 
-		// A new list each time: profiles start out sharing the one in UserProfileOrganization.Empty, so
-		// adding to it would show this user's groups to everyone.
 		if (groups.Count > 0) {
 			profile.Organization = profile.Organization with {
-				DirectoryGroupsRaw = [.. profile.Organization.DirectoryGroupsRaw, .. groups]
+				DirectoryGroups = profile.Organization.DirectoryGroups.AddRange(groups)
 			};
 		}
 	}

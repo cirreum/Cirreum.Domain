@@ -51,7 +51,6 @@ sealed class InstrumentedCacheService(ICacheService inner, string consumer) : IC
 			cancellationToken);
 
 		CacheTelemetry.RecordOperation(
-			cacheKey,
 			isHit: !factoryExecuted,
 			Timing.GetElapsedMilliseconds(startTimestamp),
 			consumer);

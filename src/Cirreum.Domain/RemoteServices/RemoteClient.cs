@@ -26,6 +26,11 @@ using System.Text.Json.Serialization;
 /// methods that act as handlers against HTTP endpoints rather than repositories or services.
 /// </para>
 /// <para>
+/// A request that the server does not answer within <see cref="HttpClient.Timeout"/> is returned as a
+/// failed result with a <see cref="TimeoutException"/>. Cancellation, a 401 and a 403 are thrown. The
+/// <c>Raw</c> methods throw whatever <see cref="HttpClient"/> throws.
+/// </para>
+/// <para>
 /// Retry support is available via <see cref="WithRetryAsync{T}"/> but is opt-in per operation.
 /// </para>
 /// <para>
@@ -48,10 +53,6 @@ public abstract class RemoteClient {
 	/// </summary>
 	protected internal IDomainEnvironment DomainEnvironment { get; init; }
 	/// <summary>
-	/// Gets the optional <see cref="ActivitySource"/> for the application.
-	/// </summary>
-	protected internal ActivitySource? ActivitySource { get; init; }
-	/// <summary>
 	/// The configured or defaulted serialization options.
 	/// </summary>
 	protected JsonSerializerOptions JsonOptions { get; init; }
@@ -72,7 +73,6 @@ public abstract class RemoteClient {
 	/// <param name="client">Injected HttpClient.</param>
 	/// <param name="logger">Injected logger.</param>
 	/// <param name="domainEnvironment">Injected <see cref="IDomainEnvironment"/>.</param>
-	/// <param name="activitySource">The optional <see cref="ActivitySource"/></param>
 	/// <param name="jsonOptions">Injected jsonOptions.</param>
 	/// <remarks>
 	/// <para>
@@ -88,13 +88,11 @@ public abstract class RemoteClient {
 		HttpClient client,
 		ILogger logger,
 		IDomainEnvironment domainEnvironment,
-		ActivitySource? activitySource,
 		JsonSerializerOptions? jsonOptions = null) {
 		this.TypeName = this.GetType().Name;
 		this.Client = client;
 		this.Logger = logger;
 		this.DomainEnvironment = domainEnvironment;
-		this.ActivitySource = activitySource;
 		this.JsonOptions = jsonOptions ?? new JsonSerializerOptions {
 			PropertyNameCaseInsensitive = true,
 			PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
@@ -120,7 +118,8 @@ public abstract class RemoteClient {
 	/// <remarks>
 	/// A failed result or a thrown exception is retried when <see cref="IsTransient"/> returns
 	/// <see langword="true"/> for its error and attempts remain. The delay before attempt
-	/// <c>n + 1</c> is <c>2^(n - 1)</c> seconds.
+	/// <c>n + 1</c> is <c>2^(n - 1)</c> seconds. A timeout is retried, and the server may have carried out the
+	/// request that timed out, so use this only for requests that are safe to repeat.
 	/// </remarks>
 	/// <typeparam name="T">The return type of the operation.</typeparam>
 	/// <param name="operation">The operation to execute with retry logic.</param>
@@ -156,7 +155,8 @@ public abstract class RemoteClient {
 	/// <remarks>
 	/// A failed result or a thrown exception is retried when <see cref="IsTransient"/> returns
 	/// <see langword="true"/> for its error and attempts remain. The delay before attempt
-	/// <c>n + 1</c> is <c>2^(n - 1)</c> seconds.
+	/// <c>n + 1</c> is <c>2^(n - 1)</c> seconds. A timeout is retried, and the server may have carried out the
+	/// request that timed out, so use this only for requests that are safe to repeat.
 	/// </remarks>
 	/// <param name="operation">The operation to execute with retry logic.</param>
 	/// <param name="maxAttempts">Maximum number of attempts, including the first. Must be at least 1.</param>
@@ -1195,6 +1195,13 @@ public abstract class RemoteClient {
 				RemoteClientTelemetry.RecordFailure(method, endpoint, typeName, 403, elapsed, fae, this.Logger);
 				edi.Throw(); // never returns
 				throw new UnreachableException(); // compiler satisfaction + intent
+
+			// HttpClient reports its own timeout as a cancellation that nobody asked for.
+			case OperationCanceledException { InnerException: TimeoutException } timeout:
+				var timeoutError = new TimeoutException($"The server did not answer the {method} request in time.", timeout);
+				RemoteClientTelemetry.SetActivityError(activity, timeoutError);
+				RemoteClientTelemetry.RecordFailure(method, endpoint, typeName, null, elapsed, timeoutError, this.Logger);
+				return timeoutError;
 
 			case OperationCanceledException oce:
 				RemoteClientTelemetry.SetActivityCanceled(activity, oce);

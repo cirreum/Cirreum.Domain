@@ -18,10 +18,12 @@ internal static class AuthorizationTestHost {
 	/// <param name="user">The fixed caller every dispatch sees.</param>
 	/// <param name="configure">Registrations applied before the domain pipeline, which skips what is already registered.</param>
 	/// <param name="configureConductor">Options passed to <c>AddDomainServices</c>.</param>
+	/// <param name="withGrants">Whether to register the grant provider that this assembly contains.</param>
 	public static ServiceProvider Build(
 		TestUserState user,
 		Action<IServiceCollection>? configure = null,
-		Action<ConductorOptionsBuilder>? configureConductor = null) {
+		Action<ConductorOptionsBuilder>? configureConductor = null,
+		bool withGrants = true) {
 
 		var services = new ServiceCollection();
 		var configuration = new ConfigurationBuilder().Build();
@@ -35,7 +37,9 @@ internal static class AuthorizationTestHost {
 			return registry;
 		});
 
-		services.AddGrantAuthorization(configuration);
+		if (withGrants) {
+			services.AddGrantAuthorization(configuration);
+		}
 		services.AddDomainServices(configuration, configureConductor);
 
 		return services.BuildServiceProvider();

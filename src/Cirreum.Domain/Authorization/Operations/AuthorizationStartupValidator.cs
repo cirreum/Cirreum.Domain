@@ -1,73 +1,107 @@
 namespace Cirreum.Authorization.Operations;
 
 using Cirreum.Authorization.Operations.Grants;
+using Cirreum.Conductor;
 using Cirreum.Extensions;
+using Microsoft.Extensions.DependencyInjection;
 
 /// <summary>
-/// Boot-time validation for the operation-authorization pipeline. Detects authorizable
-/// operations that can never pass authorization — operations the evaluator will deny on
-/// every dispatch because no authorization source exists that could produce a pass.
+/// Finds, when the application starts, the authorizable operations that the evaluator would refuse every
+/// time, and the authorizers that it cannot run.
 /// </summary>
 /// <remarks>
-/// <para>
-/// Mirrors the runtime deny condition in <see cref="DefaultAuthorizationEvaluator"/>: an
-/// operation with no <see cref="IAuthorizer{TAuthorizableObject}"/>, no grant detection
-/// surface, and no <see cref="IAuthorizationConstraint"/> or <see cref="IPolicyAuthorizer"/>
-/// anywhere in the application is denied on every dispatch. Surfacing that at boot turns a
-/// silent always-deny operation into an immediate, actionable failure.
-/// </para>
-/// <para>
-/// The check is intentionally conservative: when any constraint or policy authorizer type
-/// exists, no operation is provably dead (constraints and policies are evaluated app-wide
-/// at dispatch time), so the validation stays silent rather than risk failing a valid
-/// composition.
-/// </para>
+/// Only operations that this application handles are checked. A client often shares the server's domain, and
+/// cannot run the operations that it only sends.
 /// </remarks>
 internal static class AuthorizationStartupValidator {
 
 	/// <summary>
-	/// Returns the concrete <see cref="IAuthorizableOperationBase"/> types that will be
-	/// denied on every dispatch, given the available types from the scanned assemblies.
-	/// Empty when nothing is provably dead.
+	/// Returns a description of each problem. Empty when there is none.
 	/// </summary>
 	/// <param name="availableTypes">The distinct types discovered in the scanned assemblies.</param>
-	internal static List<Type> FindUnauthorizableOperations(IEnumerable<Type> availableTypes) {
+	/// <param name="services">The registrations, after authorizers, policies and grants were added.</param>
+	internal static List<string> FindProblems(IEnumerable<Type> availableTypes, IServiceCollection services) {
 
-		var operationTypes = new List<Type>();
-		var authorizedTargets = new HashSet<Type>();
-		var hasConstraintsOrPolicies = false;
+		var handledOperations = availableTypes
+			.Where(type => type.IsConcreteClass())
+			.SelectMany(type => type.GetInterfaces())
+			.Where(IsHandlerInterface)
+			.Select(handler => handler.GenericTypeArguments[0])
+			.Where(operation => typeof(IAuthorizableOperationBase).IsAssignableFrom(operation))
+			.Distinct()
+			.OrderBy(operation => operation.FullName, StringComparer.Ordinal)
+			.ToList();
 
-		foreach (var type in availableTypes) {
-			if (!type.IsConcreteClass()) {
+		var authorizers = services
+			.Where(service => !service.IsKeyedService
+				&& service.ServiceType.IsGenericType
+				&& service.ServiceType.GetGenericTypeDefinition() == typeof(IAuthorizer<>))
+			.ToLookup(
+				service => service.ServiceType.GenericTypeArguments[0],
+				GetImplementationType);
+
+		var policyAttributes = services
+			.Where(service => !service.IsKeyedService && service.ServiceType == typeof(IPolicyAuthorizer))
+			.Select(service => GetBaseTypeArgument(GetImplementationType(service), typeof(AttributePolicyAuthorizerBase<>)))
+			.OfType<Type>()
+			.ToHashSet();
+
+		var hasGrantProvider = services.Any(service => service.ServiceType == typeof(IOperationGrantFactory));
+
+		var problems = new List<string>();
+
+		foreach (var operation in handledOperations) {
+			if (OperationGrantEvaluator.IsOwnerScoped(operation)) {
+				if (!hasGrantProvider) {
+					problems.Add($"{operation.FullName} is owner-scoped, and no grant provider is registered.");
+				}
+			} else if (!OperationGrantEvaluator.IsSelfScoped(operation)
+				&& !authorizers.Contains(operation)
+				&& !policyAttributes.Any(attribute => operation.IsDefined(attribute, inherit: true))) {
+				problems.Add(
+					$"{operation.FullName} has no authorizer, grant interface or policy attribute. "
+					+ "Constraints and application-wide policies do not count.");
+			}
+		}
+
+		foreach (var registered in authorizers) {
+			var target = registered.Key;
+			if (typeof(IAuthorizableOperationBase).IsAssignableFrom(target) && !handledOperations.Contains(target)) {
 				continue;
 			}
 
-			if (typeof(IAuthorizableOperationBase).IsAssignableFrom(type)) {
-				operationTypes.Add(type);
-			}
+			problems.AddRange(registered
+				.Where(type => type.IsConcreteClass() && GetBaseTypeArgument(type, typeof(AuthorizerBase<>)) != target)
+				.Select(type => $"{type.FullName} must derive from AuthorizerBase<{target.Name}> to authorize it."));
 
-			if (typeof(IAuthorizationConstraint).IsAssignableFrom(type)
-				|| typeof(IPolicyAuthorizer).IsAssignableFrom(type)) {
-				hasConstraintsOrPolicies = true;
-			}
-
-			var authorizerInterface = type.GetFirstMatchingGenericInterface(typeof(IAuthorizer<>));
-			if (authorizerInterface is not null) {
-				authorizedTargets.Add(authorizerInterface.GenericTypeArguments[0]);
+			if (registered.Count() > 1) {
+				problems.Add(
+					$"{target.FullName} has more than one authorizer: "
+					+ $"{string.Join(", ", registered.Select(type => type.Name))}.");
 			}
 		}
 
-		if (operationTypes.Count == 0 || hasConstraintsOrPolicies) {
-			return [];
-		}
-
-		return [.. operationTypes.Where(op => !IsGrantable(op) && !authorizedTargets.Contains(op))];
+		return problems;
 	}
 
-	private static bool IsGrantable(Type operationType) =>
-		typeof(IGrantableMutateBase).IsAssignableFrom(operationType)
-		|| typeof(IGrantableLookupBase).IsAssignableFrom(operationType)
-		|| typeof(IGrantableSearchBase).IsAssignableFrom(operationType)
-		|| typeof(IGrantableSelfBase).IsAssignableFrom(operationType);
+	private static bool IsHandlerInterface(Type type) =>
+		type.IsGenericType
+		&& type.GetGenericTypeDefinition() is var definition
+		&& (definition == typeof(IOperationHandler<>) || definition == typeof(IOperationHandler<,>));
+
+	/// <summary>A factory's declared return type is the best that is known before it runs.</summary>
+	private static Type GetImplementationType(ServiceDescriptor service) =>
+		service.ImplementationType
+		?? service.ImplementationInstance?.GetType()
+		?? service.ImplementationFactory!.Method.ReturnType;
+
+	private static Type? GetBaseTypeArgument(Type type, Type openGenericBase) {
+		for (var current = type; current is not null; current = current.BaseType) {
+			if (current.IsGenericType && current.GetGenericTypeDefinition() == openGenericBase) {
+				return current.GenericTypeArguments[0];
+			}
+		}
+		return null;
+	}
 
 }

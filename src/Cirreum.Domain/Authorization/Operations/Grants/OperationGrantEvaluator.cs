@@ -28,15 +28,35 @@ using System.Diagnostics;
 /// lookup. This evaluator is sealed with no virtual extension points.
 /// </para>
 /// </remarks>
-/// <param name="grantFactory">Resolves the caller's grant.</param>
 /// <param name="grantAccessor">Receives the resolved grant for the operation.</param>
-/// <param name="cacheKeyContext">No longer used. A cached lookup takes its partition from the operation.</param>
-#pragma warning disable CS9113 // Unread; kept because removing a public constructor parameter is a breaking change.
+/// <param name="grantFactory">
+/// Resolves the caller's grant. <see langword="null"/> when the application registers no
+/// <see cref="IOperationGrantProvider"/>: an owner-scoped operation is then refused, and a self-scoped one
+/// is limited to the caller's own record.
+/// </param>
 public sealed class OperationGrantEvaluator(
-	IOperationGrantFactory grantFactory,
 	IOperationGrantAccessor grantAccessor,
-	CacheKeyContext cacheKeyContext) {
-#pragma warning restore CS9113
+	IOperationGrantFactory? grantFactory = null) {
+
+	/// <summary>
+	/// Whether the application registers a grant provider.
+	/// </summary>
+	internal bool CanResolveGrants => grantFactory is not null;
+
+	/// <summary>
+	/// Whether the gate needs a grant to evaluate an object of this type.
+	/// </summary>
+	internal static bool IsOwnerScoped(Type type) =>
+		!IsSelfScoped(type)
+		&& (typeof(IGrantableMutateBase).IsAssignableFrom(type)
+			|| typeof(IGrantableLookupBase).IsAssignableFrom(type)
+			|| typeof(IGrantableSearchBase).IsAssignableFrom(type));
+
+	/// <summary>
+	/// Whether the gate compares an object of this type with the caller's own identity.
+	/// </summary>
+	internal static bool IsSelfScoped(Type type) =>
+		typeof(IGrantableSelfBase).IsAssignableFrom(type);
 
 	/// <summary>
 	/// Evaluates the grant-aware scope gate against the authorizable object in the given context.
@@ -62,6 +82,11 @@ public sealed class OperationGrantEvaluator(
 		}
 
 		// Owner-scoped: grant resolution required.
+		if (grantFactory is null) {
+			EmitTelemetry(context, DenyCodes.GrantDenied);
+			return Deny(DenyCodes.GrantDenied, "No grant provider is registered to resolve the caller's grant.");
+		}
+
 		var grant = await grantFactory
 			.CreateAsync(context, cancellationToken)
 			.ConfigureAwait(false);
@@ -109,10 +134,12 @@ public sealed class OperationGrantEvaluator(
 			return Pass();
 		}
 
-		// Non-match: check for admin/privilege bypass via grant resolution.
-		var grant = await grantFactory
-			.CreateAsync(context, cancellationToken)
-			.ConfigureAwait(false);
+		// Non-match: check for admin/privilege bypass via grant resolution. Only a provider can allow it.
+		var grant = grantFactory is null
+			? OperationGrant.Denied
+			: await grantFactory
+				.CreateAsync(context, cancellationToken)
+				.ConfigureAwait(false);
 
 		if (grant.IsUnrestricted) {
 			EmitTelemetry(context, AuthorizationTelemetry.ReasonPass, AuthorizationTelemetry.StepSelfIdentity);

@@ -26,6 +26,12 @@ using System.Diagnostics;
 /// disablement is enforced at the identity provider) pass through it.
 /// </para>
 /// <para>
+/// An object is authorized only when a check written for its type ran and passed: its own
+/// <see cref="AuthorizerBase{TAuthorizableObject}"/>, the grant gate, or a policy that handles an attribute
+/// on it (<see cref="AttributePolicyAuthorizerBase{TAttribute}"/>). Constraints and other policies can deny,
+/// but never stand in for that check.
+/// </para>
+/// <para>
 /// The pipeline is:
 /// </para>
 /// <list type="number">
@@ -33,8 +39,8 @@ using System.Diagnostics;
 /// <b>Stage 1 — Scope</b>
 /// <list type="bullet">
 /// <item><description>
-/// Step 0: grant evaluator (<see cref="OperationGrantEvaluator"/>, optional,
-/// applies only to <see cref="IGrantableMutateBase"/>/<see cref="IGrantableLookupBase"/>/<see cref="IGrantableSearchBase"/>).
+/// Step 0: grant evaluator (<see cref="OperationGrantEvaluator"/>, applies only to
+/// <see cref="IGrantableMutateBase"/>/<see cref="IGrantableLookupBase"/>/<see cref="IGrantableSearchBase"/>/<see cref="IGrantableSelfBase"/>).
 /// </description></item>
 /// <item><description>
 /// Step 1: authorization constraints (<see cref="IAuthorizationConstraint"/>, zero or more,
@@ -62,10 +68,9 @@ using System.Diagnostics;
 /// </param>
 /// <param name="services">The service provider for resolving validators.</param>
 /// <param name="logger">The logger for authorization events.</param>
+/// <param name="grantAccessor">Scoped accessor that receives the grant the gate resolves.</param>
 /// <param name="grantEvaluator">
-/// Optional grant evaluator. When present and the authorizable object implements a Granted
-/// interface (<see cref="IGrantableMutateBase"/>/<see cref="IGrantableLookupBase"/>/<see cref="IGrantableSearchBase"/>),
-/// runs as Stage 1 Step 0.
+/// The grant gate. Runs as Stage 1 Step 0 when the authorizable object implements a Granted interface.
 /// </param>
 sealed class DefaultAuthorizationEvaluator(
 	IAuthorizationRoleRegistry registry,
@@ -73,7 +78,8 @@ sealed class DefaultAuthorizationEvaluator(
 	IAuthorizationContextAccessor contextAccessor,
 	IServiceProvider services,
 	ILogger<DefaultAuthorizationEvaluator> logger,
-	OperationGrantEvaluator? grantEvaluator = null
+	IOperationGrantAccessor grantAccessor,
+	OperationGrantEvaluator grantEvaluator
 ) : IAuthorizationEvaluator {
 
 	/// <inheritdoc/>
@@ -100,6 +106,10 @@ sealed class DefaultAuthorizationEvaluator(
 		IUserState userState,
 		CancellationToken cancellationToken = default)
 		where TAuthorizableObject : IAuthorizableObject {
+
+		// A check that a handler makes itself must not replace the handler's own grant and context.
+		(grantAccessor as DefaultOperationGrantAccessor)?.BeginCheck();
+		(contextAccessor as DefaultAuthorizationContextAccessor)?.BeginCheck();
 
 		var objectRuntimeType = authorizableObject.GetType();
 		var objectName = objectRuntimeType.Name;
@@ -182,25 +192,27 @@ sealed class DefaultAuthorizationEvaluator(
 		var rawPolicy = services.GetService<IEnumerable<IPolicyAuthorizer>>()!;
 		var policyAuthorizers = rawPolicy as IPolicyAuthorizer[] ?? [.. rawPolicy];
 
-		var grantGateApplies = grantEvaluator is not null
-			&& (authorizableObject is IGrantableMutateBase
-				|| authorizableObject is IGrantableLookupBase
-				|| authorizableObject is IGrantableSearchBase
-				|| authorizableObject is IGrantableSelfBase);
+		var isOwnerScoped = OperationGrantEvaluator.IsOwnerScoped(objectRuntimeType);
+		var grantGateApplies = isOwnerScoped || OperationGrantEvaluator.IsSelfScoped(objectRuntimeType);
 
-		if (constraints.Length == 0
-			&& objectAuthorizers.Length == 0
-			&& policyAuthorizers.Length == 0
-			&& !grantGateApplies) {
+		// Constraints and application-wide policies are left out on purpose: one of them would
+		// otherwise let every object run that has no check of its own.
+		var hasOwnCheck = grantGateApplies || objectAuthorizers.Length > 0;
+
+		var missingCheck =
+			isOwnerScoped && !grantEvaluator.CanResolveGrants
+				? $"'{objectName}' needs a grant provider, and none is registered."
+			: !hasOwnCheck && !policyAuthorizers.Any(policy => IsRequestedBy(policy, objectRuntimeType))
+				? NoOwnCheckMessage(objectName)
+			: null;
+
+		if (missingCheck is not null) {
 			//******************************************
 			//
-			// OBJECT HAS NO AUTHORIZERS AND
-			// RUNTIME HAS NO POLICY AUTHORIZERS
-			// AND NO CONSTRAINTS APPLY
+			// NOTHING CAN AUTHORIZE THE OBJECT
 			//
 			//******************************************
-			var emptyAuthContainerEx = new InvalidOperationException(
-				$"'{objectName}' has no authorizers or applicable policies.");
+			var emptyAuthContainerEx = new InvalidOperationException(missingCheck);
 			logger.LogAuthorizingDenied(
 				userState.AuditName,
 				userState.AuditId,
@@ -280,7 +292,7 @@ sealed class DefaultAuthorizationEvaluator(
 			//******************************************
 
 			if (grantGateApplies) {
-				var grantResult = await grantEvaluator!
+				var grantResult = await grantEvaluator
 					.EvaluateAsync(authorizationContext, cancellationToken)
 					.ConfigureAwait(false);
 
@@ -343,8 +355,13 @@ sealed class DefaultAuthorizationEvaluator(
 					+ $"({objectAuthorizers.Length}). Exactly one AuthorizerBase<T> per "
 					+ "authorizable type is the expected contract.");
 			}
-			if (objectAuthorizers.Length == 1
-				&& objectAuthorizers[0] is AuthorizerBase<TAuthorizableObject> authorizer) {
+			if (objectAuthorizers.Length == 1) {
+				// IAuthorizer<T> has no members, so only the base class can be run.
+				if (objectAuthorizers[0] is not AuthorizerBase<TAuthorizableObject> authorizer) {
+					throw new InvalidOperationException(
+						$"'{objectAuthorizers[0].GetType().Name}' must derive from "
+						+ $"AuthorizerBase<{typeof(TAuthorizableObject).Name}> to authorize it.");
+				}
 				var authResult = await authorizer
 					.ValidateAsync(validationContext, cancellationToken)
 					.ConfigureAwait(false);
@@ -399,6 +416,24 @@ sealed class DefaultAuthorizationEvaluator(
 				return this.DenyFromStage(stageFailures, userState, objectName);
 			}
 
+			// The policy an attribute asks for may not support this host, or not apply this time.
+			if (!hasOwnCheck && !applicablePolicies.Any(policy => IsRequestedBy(policy, objectRuntimeType))) {
+				var noOwnCheckEx = new InvalidOperationException(NoOwnCheckMessage(objectName));
+				logger.LogAuthorizingDenied(
+					userState.AuditName,
+					userState.AuditId,
+					objectName,
+					noOwnCheckEx.Message);
+
+				RecordStageDeny(
+					activity, objectName, startTimestamp,
+					AuthorizationTelemetry.StagePolicy,
+					AuthorizationTelemetry.StepPolicyAuthorizer,
+					DenyCodes.NoAuthorizersRegistered);
+
+				return Result.Fail(noOwnCheckEx);
+			}
+
 			//******************************************
 			//
 			// AUTHORIZED
@@ -440,6 +475,12 @@ sealed class DefaultAuthorizationEvaluator(
 			return Result.Fail(ex);
 		}
 	}
+
+	private static bool IsRequestedBy(IPolicyAuthorizer policy, Type objectType) =>
+		policy is IOperationPolicyAuthorizer requested && requested.IsRequestedBy(objectType);
+
+	private static string NoOwnCheckMessage(string objectName) =>
+		$"'{objectName}' has no authorizers, grant interface or policy attribute that applies to it.";
 
 	private static List<IPolicyAuthorizer> FilterAndOrderPolicies<TAuthorizableObject>(
 		IPolicyAuthorizer[] all,

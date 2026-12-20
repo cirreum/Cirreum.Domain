@@ -15,6 +15,7 @@
     <File Path="docs/MIGRATION-v3.md" />
     <File Path="docs/MIGRATION-v4.md" />
     <File Path="docs/MIGRATION-v5.md" />
+    <File Path="docs/MIGRATION-v6.md" />
     <File Path="docs/RELEASE-NOTES-v1.0.0.md" />
     <File Path="docs/RELEASE-NOTES-v1.1.0.md" />
     <File Path="docs/RELEASE-NOTES-v1.1.1.md" />
@@ -25,6 +26,7 @@
     <File Path="docs/RELEASE-NOTES-v4.3.0.md" />
     <File Path="docs/RELEASE-NOTES-v5.0.0.md" />
     <File Path="docs/RELEASE-NOTES-v5.1.0.md" />
+    <File Path="docs/RELEASE-NOTES-v6.0.0-preview.1.md" />
   </Folder>
   <Folder Name="/publish/">
     <File Path=".github/workflows/publish.yml" />

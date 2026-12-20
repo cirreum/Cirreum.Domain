@@ -6,6 +6,14 @@ using System.Diagnostics;
 
 internal static class OperationContextFactory {
 
+	private static readonly AsyncLocal<string?> _currentOperationId = new();
+
+	/// <summary>
+	/// Makes <paramref name="operationId"/> the parent of what is dispatched from here on. Call it directly
+	/// from the async method that runs the operation: the previous value comes back when that method returns.
+	/// </summary>
+	public static void EnterOperation(string operationId) => _currentOperationId.Value = operationId;
+
 	public static Task<OperationContext<TOperation>> CreateOperationContext<TOperation>(
 		this IServiceProvider serviceProvider,
 		Activity? activity,
@@ -67,7 +75,9 @@ internal static class OperationContextFactory {
 			operationTypeName,
 			operationId,
 			correlationId,
-			startTimestamp);
+			startTimestamp,
+			// Not from the activity's parent, which is missing when the trace is not sampled.
+			_currentOperationId.Value);
 	}
 
 }

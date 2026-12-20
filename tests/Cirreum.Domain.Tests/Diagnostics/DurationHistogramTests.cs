@@ -51,7 +51,7 @@ public class DurationHistogramTests {
 			OperationTelemetry.RecordSuccess(Probe, responseType: null, durationMs: 250);
 			DomainEventTelemetry.RecordSuccess(Probe, PublisherStrategy.Sequential, handlerCount: 1, durationMs: 250);
 			RemoteClientTelemetry.RecordSuccess("GET", "api/x", Probe, 200, durationMs: 250, NullLogger.Instance);
-			CacheTelemetry.RecordOperation("key", isHit: true, durationMs: 250, consumer: Probe);
+			CacheTelemetry.RecordOperation(isHit: true, durationMs: 250, consumer: Probe);
 		}
 
 		var durations = measurements.Where(m => m.Instrument is Histogram<double>).ToList();

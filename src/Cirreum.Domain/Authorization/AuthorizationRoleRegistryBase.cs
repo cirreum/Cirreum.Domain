@@ -14,7 +14,7 @@ public abstract class AuthorizationRoleRegistryBase(
 	ILogger logger
 ) : IAuthorizationRoleRegistry {
 
-	protected internal static readonly ConcurrentDictionary<string, Role> _registeredRoles = new();
+	protected readonly ConcurrentDictionary<string, Role> _registeredRoles = new();
 	private readonly ConcurrentDictionary<string, IImmutableSet<Role>> _effectiveRolesCache = new();
 
 
@@ -66,7 +66,7 @@ public abstract class AuthorizationRoleRegistryBase(
 	/// <inheritdoc/>
 	public IImmutableSet<Role> GetRegisteredRoles() {
 		this.EnsureInitialized();
-		return [.. _registeredRoles.Values];
+		return [.. this._registeredRoles.Values];
 	}
 
 	/// <inheritdoc/>
@@ -88,7 +88,7 @@ public abstract class AuthorizationRoleRegistryBase(
 	/// <inheritdoc/>
 	public Role? GetRoleFromString(string roleString) {
 		this.EnsureInitialized();
-		return _registeredRoles.TryGetValue(roleString, out var role) ? role : null;
+		return this._registeredRoles.TryGetValue(roleString, out var role) ? role : null;
 	}
 
 	/// <inheritdoc/>
@@ -140,7 +140,7 @@ public abstract class AuthorizationRoleRegistryBase(
 		foreach (var (assembly, customRoles) in assemblyRoleDefinitions.CustomRoles) {
 			foreach (var role in customRoles) {
 				if (this.IsValidRole(role)) {
-					_registeredRoles[role] = role;
+					this._registeredRoles[role] = role;
 					if (this._logger.IsEnabled(LogLevel.Debug)) {
 						this._logger.LogDebug("Registered custom role: {Role} from {Assembly}", role, assembly);
 
@@ -176,7 +176,7 @@ public abstract class AuthorizationRoleRegistryBase(
 
 		// Register all application roles first
 		foreach (var role in ApplicationRoles.GetRoles()) {
-			_registeredRoles[role] = role;
+			this._registeredRoles[role] = role;
 		}
 
 		this.RegisterRoleInheritance(ApplicationRoles.AppSystemRole,
@@ -282,7 +282,7 @@ public abstract class AuthorizationRoleRegistryBase(
 			.Distinct();
 
 		var unregisteredRoles = allRolesInHierarchy
-			.Where(r => !_registeredRoles.ContainsKey(r.ToString()))
+			.Where(r => !this._registeredRoles.ContainsKey(r.ToString()))
 			.ToList();
 
 		if (unregisteredRoles.Count != 0) {
@@ -292,7 +292,7 @@ public abstract class AuthorizationRoleRegistryBase(
 	}
 
 	private void LogHierarchySummary() {
-		var totalRoles = _registeredRoles.Count;
+		var totalRoles = this._registeredRoles.Count;
 		var totalRelationships = this._roleInheritance.Sum(x => x.Value.Count);
 		if (this._logger.IsEnabled(LogLevel.Debug)) {
 			this._logger.LogDebug(

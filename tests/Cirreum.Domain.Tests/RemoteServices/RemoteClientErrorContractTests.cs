@@ -6,7 +6,7 @@ using System.Net;
 /// <summary>
 /// Pins which outcomes a Result-returning <c>RemoteClient</c> verb returns as a failed
 /// <see cref="Result"/> and which it throws: 401, 403, and cancellation throw; everything
-/// else is returned.
+/// else is returned. Timeouts are in <see cref="RemoteClientTimeoutTests"/>.
 /// </summary>
 public class RemoteClientErrorContractTests {
 

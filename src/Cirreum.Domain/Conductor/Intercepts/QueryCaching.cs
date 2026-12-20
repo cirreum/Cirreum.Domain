@@ -14,20 +14,17 @@ sealed class QueryCaching<TOperation, TResultValue>
 	private readonly ICacheService _cache;
 	private readonly ConductorSettings _conductorSettings;
 	private readonly CacheSettings _cacheSettings;
-	private readonly CacheKeyContext _cacheKeyContext;
 	private readonly ILogger<QueryCaching<TOperation, TResultValue>> _logger;
 
 	public QueryCaching(
 		[FromKeyedServices(CacheConsumers.QueryCaching)] ICacheService cache,
 		ConductorSettings conductorSettings,
 		CacheSettings cacheSettings,
-		CacheKeyContext cacheKeyContext,
 		ILogger<QueryCaching<TOperation, TResultValue>> logger) {
 
 		this._cache = cache;
 		this._conductorSettings = conductorSettings;
 		this._cacheSettings = cacheSettings;
-		this._cacheKeyContext = cacheKeyContext;
 		this._logger = logger;
 	}
 
@@ -52,8 +49,8 @@ sealed class QueryCaching<TOperation, TResultValue>
 			}
 		}
 
-		var cacheKey = this.ComposeCacheKey(context, partition);
-		var cacheTags = this.ComposeCacheTags(context, partition);
+		var cacheKey = ComposeCacheKey(context, partition);
+		var cacheTags = ComposeCacheTags(context, partition);
 
 		if (this._logger.IsEnabled(LogLevel.Information)) {
 			this._logger.LogInformation(
@@ -115,21 +112,14 @@ sealed class QueryCaching<TOperation, TResultValue>
 		);
 	}
 
-	private string ComposeCacheKey(OperationContext<TOperation> context, string? partition) {
-		var key = partition is null
+	private static string ComposeCacheKey(OperationContext<TOperation> context, string? partition) =>
+		partition is null
 			? context.Operation.CacheKey
 			: $"{partition}:boundary:{context.UserState.AuthenticationBoundary}:{context.Operation.CacheKey}";
 
-		// Only an application sets this prefix; the framework does not.
-		return this._cacheKeyContext.KeyPrefix is { } prefix
-			? $"{prefix}:{key}"
-			: key;
-	}
-
-	private string[]? ComposeCacheTags(OperationContext<TOperation> context, string? partition) {
+	private static string[]? ComposeCacheTags(OperationContext<TOperation> context, string? partition) {
 		string[] tags = [
 			.. partition is null ? (string[])[] : [partition],
-			.. this._cacheKeyContext.ExtraTags ?? [],
 			.. context.ExtraCacheTags,
 			.. context.Operation.CacheTags ?? []
 		];

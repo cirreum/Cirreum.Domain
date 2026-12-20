@@ -9,6 +9,51 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Security
+
+- **An operation with no check of its own is refused.** One constraint or policy anywhere in the application
+  was enough to let it run, even a policy that did not apply to it. An operation now needs its own
+  authorizer, a grant interface, or an attribute handled by an `AttributePolicyAuthorizerBase<TAttribute>`.
+  The same goes for an object passed to `IAuthorizationEvaluator`.
+- **An owner-scoped operation is refused when no grant provider is registered.** It could run without any
+  check of the owner.
+- **An `IAuthorizer<T>` that does not derive from `AuthorizerBase<T>` refuses its operation.** It was
+  registered and never run.
+- **A check that a handler makes itself no longer replaces the handler's grant or caller.** After a call to
+  `IAuthorizationEvaluator`, `IOperationGrantAccessor` and `IAuthorizationContextAccessor` described that
+  call. When it was made for another user, the handler's resource checks ran as that user.
+
+### Added
+
+- Self-scoped operations work without a grant provider: a caller reaches their own record and no other.
+- `OperationContext<T>.ParentOperationId` holds the id of the operation that dispatched this one, also when
+  no trace is recorded.
+
+### Changed
+
+- **Breaking:** targets `net11.0`, on `Cirreum.Contracts` 7.0 and `Cirreum.Kernel` 3.0.
+- **Breaking:** an application does not start when it handles an operation that the rules
+  above always refuse, or has an authorizer that cannot run. The message names each one. Before, a single
+  constraint or policy turned this check off. Operations that an application only sends are not checked.
+- **Breaking:** `OperationGrantEvaluator`'s constructor takes the accessor first and an optional
+  `IOperationGrantFactory`, and no `CacheKeyContext`.
+- **Breaking:** `RemoteClient` returns a request timeout as a failed result with a `TimeoutException`,
+  instead of throwing `TaskCanceledException`. It is counted as a failed request, not a canceled one, and
+  `WithRetryAsync` tries it again. Cancellation by the caller is still thrown.
+- **Breaking:** each role registry keeps its own registered roles. Applications in one process, such as test
+  hosts, saw each other's. `AuthorizationRoleRegistryBase._registeredRoles` is now an instance field, and
+  `protected` instead of `protected internal`.
+- A class that implements `IValidator<T>` for several types is registered for all of them, not only the
+  first.
+
+### Removed
+
+- The registration of `CacheKeyContext`, which `Cirreum.Contracts` 7.0 removes.
+- `RemoteClient.ActivitySource` and the `activitySource` constructor parameter. It was never used: spans
+  come from the `Cirreum.RemoteServices.Client` source, as before.
+- `CacheTelemetry.CallerTag`, the `caller` parameter of `CacheTelemetry.RecordOperation`, and
+  `ConductorTelemetry.OperationSucceededTag`. None has been recorded since 5.1.0.
+
 ## [5.2.2] - 2026-12-19
 
 ### Security

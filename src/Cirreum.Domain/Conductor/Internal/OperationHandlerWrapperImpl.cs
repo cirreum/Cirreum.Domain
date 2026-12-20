@@ -89,6 +89,8 @@ internal sealed class OperationHandlerWrapperImpl<TOperation>
 				Unsafe.As<TOperation>(request),
 				operationTypeName);
 
+			OperationContextFactory.EnterOperation(operationContext.OperationId);
+
 			var cursor = new PipelineCursor<TOperation>(interceptArray, handler);
 			var finalResult = await cursor.NextDelegate(operationContext, cancellationToken);
 

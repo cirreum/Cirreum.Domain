@@ -21,11 +21,11 @@ public class CacheTelemetryTests {
 		meterListener.SetMeasurementEventCallback<double>((_, _, tags, _) => Capture(tags));
 		meterListener.Start();
 
-		CacheTelemetry.RecordOperation("grant:v1:user-42:orders:abc", isHit: true, durationMs: 1.5, consumer);
+		CacheTelemetry.RecordOperation(isHit: true, durationMs: 1.5, consumer);
 
 		observed.Should().HaveCount(2);
 		observed.Should().AllSatisfy(tags => {
-			tags.Select(t => t.Key).Should().NotContain(CacheTelemetry.CallerTag);
+			tags.Select(t => t.Key).Should().NotContain("cirreum.cache.caller");
 			tags.Should().Contain(t => t.Key == CacheTelemetry.StatusTag && Equals(t.Value, CacheTelemetry.StatusHit));
 		});
 

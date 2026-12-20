@@ -11,7 +11,7 @@ public class RemoteClientTelemetryTests {
 
 	/// <summary>Test double exposing a protected verb.</summary>
 	private sealed class TestClient(HttpClient client)
-		: RemoteClient(client, NullLogger.Instance, new TestEnvironment(), activitySource: null) {
+		: RemoteClient(client, NullLogger.Instance, new TestEnvironment()) {
 
 		public Task<Result> Get(string endpoint) => this.GetAsync(endpoint);
 

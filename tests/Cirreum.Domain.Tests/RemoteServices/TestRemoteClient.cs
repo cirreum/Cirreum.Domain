@@ -5,7 +5,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 
 /// <summary>Test double exposing <see cref="RemoteClient"/>'s protected verbs and retry helpers.</summary>
 internal sealed class TestRemoteClient(HttpClient client)
-	: RemoteClient(client, NullLogger.Instance, new TestDomainEnvironment(), activitySource: null) {
+	: RemoteClient(client, NullLogger.Instance, new TestDomainEnvironment()) {
 
 	public static TestRemoteClient Create(StubHttpHandler handler) =>
 		new(new HttpClient(handler) { BaseAddress = new Uri("https://remote.test/") });
@@ -14,6 +14,10 @@ internal sealed class TestRemoteClient(HttpClient client)
 		this.GetAsync(endpoint, cancellationToken);
 
 	public Task<Result<T>> GetJson<T>(string endpoint) => this.GetAsync<T>(endpoint);
+
+	public Task<Result> Exists(string endpoint) => this.ResourceExistsAsync(endpoint);
+
+	public Task<HttpResponseMessage> GetRaw(string endpoint) => this.GetRawAsync(endpoint);
 
 	public Task<Result<(byte[] Content, string FileName)>> Download(string endpoint) =>
 		this.DownloadFileContentAsync(endpoint);
